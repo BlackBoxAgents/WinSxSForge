@@ -74,6 +74,7 @@ TEST(wim_update_holds_exactly_the_source) {
     fs::remove_all(in + comp(L"c", 2000) + L"\\becomes a file");
     putFile(in + comp(L"c", 2000) + L"\\becomes a file", "y");
     putFile(in + comp(L"c", 2000) + L"\\same size.dll", "two");
+    Sleep(30);                                            // as below: not in the same tick of the clock as the update
     CHECK(j.state() == WimState::Old);
     CHECK(j.make(WimWay::Update) == WimWay::Update);
     CHECK(j.state() == WimState::UpToDate && !there(j.temp()));
