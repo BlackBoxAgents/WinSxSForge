@@ -30,10 +30,12 @@ jobs:
         shell: pwsh
         # Without administrator rights, as the program is used: with them Windows lets the tests read folders that are closed
         run: |
+          # On Windows Server only an administrator can mount an ISO, and the restricted account cannot make a drive letter
+          $needAdmin = 'images_in_an_iso', 'copy_who_may_change_a_new_folder_of_a_drive'
           # In four parts at the same time, each with a TEMP folder of its own
           $parts = 1..4 | ForEach-Object {
               $dir = "$env:RUNNER_TEMP\part$_"; New-Item -ItemType Directory "$dir\temp" | Out-Null
-              Set-Content "$dir\run.cmd" '@echo off', "set TEMP=$dir\temp", "set TMP=$dir\temp", "`"$PWD\build\bin\Release\forge_tests.exe`" $_/4 > $dir\out.txt 2>&1", "echo %errorlevel%> $dir\code.tmp", "ren $dir\code.tmp code.txt"
+              Set-Content "$dir\run.cmd" '@echo off', "set TEMP=$dir\temp", "set TMP=$dir\temp", "`"$PWD\build\bin\Release\forge_tests.exe`" $_/4 $(($needAdmin | ForEach-Object { "-$_" }) -join ' ') > $dir\out.txt 2>&1", ">$dir\code.tmp echo %errorlevel%", "ren $dir\code.tmp code.txt"
               runas /trustlevel:0x20000 "cmd /c $dir\run.cmd" | Out-Null
               $dir
           }
@@ -43,5 +45,9 @@ jobs:
               Write-Host "== $dir"
               if (Test-Path "$dir\out.txt") { Get-Content "$dir\out.txt" | Out-Host }
               if (-not (Test-Path "$dir\code.txt") -or (Get-Content "$dir\code.txt").Trim() -ne '0') { $dir }
+          }
+          foreach ($test in $needAdmin) {
+              .\build\bin\Release\forge_tests.exe $test | Out-Host
+              if ($LASTEXITCODE) { $bad = @($bad) + $test }
           }
           if ($bad) { throw "Unit tests failed, did not start, or did not end within 20 minutes: $bad" }
