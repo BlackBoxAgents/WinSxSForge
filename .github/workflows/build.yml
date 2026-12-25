@@ -23,6 +23,18 @@ jobs:
           # The files that the releases are built with
           if ((Get-FileHash Tools\libwim-15.dll).Hash -ne 'b8f1f4a0a74bf2b009dcfa8854fd9146cd061ad39b78da24abbed5d9396759f0' -or
               (Get-FileHash Source\third_party\wimlib\wimlib.h).Hash -ne '64350038096b297723e1f6a09451e30e19a8eacbb9913c4c5cbd453f138ebda8') { throw 'wimlib is not the expected one.' }
-      - name: Build and run the unit tests
+      - name: Build
         shell: pwsh
-        run: .\Source\build.ps1 -Test
+        run: .\Source\build.ps1
+      - name: Unit tests
+        shell: pwsh
+        # Without administrator rights, as the program is used: with them Windows lets the tests read folders that are closed
+        run: |
+          $out = "$env:RUNNER_TEMP\tests.txt"; $code = "$env:RUNNER_TEMP\code.txt"
+          Set-Content "$env:RUNNER_TEMP\tests.cmd" "@echo off`r`n`"$PWD\build\bin\Release\forge_tests.exe`" > `"$out`" 2>&1`r`necho %errorlevel%> `"$code.tmp`"`r`nren `"$code.tmp`" code.txt"
+          runas /trustlevel:0x20000 "cmd /c $env:RUNNER_TEMP\tests.cmd"
+          $until = (Get-Date).AddMinutes(20)
+          while (-not (Test-Path $code) -and (Get-Date) -lt $until) { Start-Sleep 2 }
+          if (Test-Path $out) { Get-Content $out }
+          if (-not (Test-Path $code)) { throw 'The unit tests did not start, or did not end within 20 minutes.' }
+          if ((Get-Content $code).Trim() -ne '0') { throw 'Unit tests failed.' }
