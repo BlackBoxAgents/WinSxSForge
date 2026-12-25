@@ -306,7 +306,10 @@ WimWay buildRepairWim(RepairSource& source, Progress& progress, WimWay way) {
     std::wstring description;
     uint64_t bytes = 0;
     auto look = [&] {
-        auto now = diskTime(root);                        // before the look: what is written from here on counts as changed
+        // Before the look: what is written from here on counts as changed. What was written until now does not, so not in the same tick of the clock
+        const auto first = diskTime(root);
+        auto now = first;
+        for (int i = 0; now == first && i < 3000; i++) { Sleep(1); now = diskTime(root); }
         items = itemsOf(source.winsxs(), progress);
         names.clear();
         bytes = 0;

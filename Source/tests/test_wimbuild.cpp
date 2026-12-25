@@ -74,7 +74,6 @@ TEST(wim_update_holds_exactly_the_source) {
     fs::remove_all(in + comp(L"c", 2000) + L"\\becomes a file");
     putFile(in + comp(L"c", 2000) + L"\\becomes a file", "y");
     putFile(in + comp(L"c", 2000) + L"\\same size.dll", "two");
-    Sleep(30);                                            // as below: not in the same tick of the clock as the update
     CHECK(j.state() == WimState::Old);
     CHECK(j.make(WimWay::Update) == WimWay::Update);
     CHECK(j.state() == WimState::UpToDate && !there(j.temp()));
@@ -138,7 +137,7 @@ TEST(wim_update_a_changed_source) {
     { RepairSource s(j.root, j.p); loadFiles({patch()}, s, j.p); }
     {
         int n = 0;
-        Fault f([&](const std::wstring& at) { if (at == L"wim-written" && !n++) putFile(j.root + L"\\WinSxS\\new\\late.dll", "late"), Sleep(30); });    // on a fast disk the full one begins in the same tick of the clock, and the file counts as changed
+        Fault f([&](const std::wstring& at) { if (at == L"wim-written" && !n++) putFile(j.root + L"\\WinSxS\\new\\late.dll", "late"); });
         CHECK(j.make(WimWay::Update) == WimWay::Full);
     }
     CHECK(j.state() == WimState::UpToDate);               // the full one tells of the source as it was when it began
