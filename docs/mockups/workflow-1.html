@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>WinSxSForge workflow mockup</title>
+<meta name="claude:search" content="Clickable mockup of the WinSxSForge desktop program: a dark Windows app with a left menu. A person picks a Windows image and edition on Home, adds updates, builds a repair WIM on Apply, and copies it to a share, folder or USB drive. Sample data only.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark;--back:#1c1c1c;--side:#242424;--card:#2b2b2b;--hot:#3a3a3a;--line:#3d3d3d;--ink:#f3f3f3;--mute:#a8a8a8;--acc:#4cb4f0;--go:#2e9e78;--bad:#ef6b73;--fold:#f5b431}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#101418;color:var(--ink);font:15px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{background:none;border:0;border-radius:6px;padding:7px 11px;cursor:pointer;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+button:hover:not(:disabled){background:var(--hot)}
+button:disabled{color:#707070;cursor:default}button:disabled svg{filter:grayscale(1);opacity:.45}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+input,select{background:#1f1f1f;border:1px solid var(--line);border-radius:6px;padding:7px 10px}
+svg{flex:none}
+.guide{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;padding:9px 16px;font-size:14px;color:#c9d3da}
+.guide button{background:#1f2930;padding:5px 11px}.guide button.on{background:var(--acc);color:#06222f}
+.app{margin:0 12px 12px;border:1px solid #333;border-radius:9px;background:var(--side);overflow:hidden;min-height:calc(100vh - 66px);display:grid;grid-template:44px 1fr 32px/232px 1fr;position:relative}
+.app.slim{grid-template-columns:58px 1fr}
+.title{grid-column:1/-1;background:#1a1a1a;display:flex;align-items:center;padding:0 8px;position:relative}
+.title .win{margin-left:auto;display:flex;color:#ccc}.title .win span{width:44px;text-align:center}
+nav{padding:12px 8px;display:flex;flex-direction:column;gap:2px}
+nav .logo{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:600;padding:4px 8px 18px}
+nav h4{margin:14px 10px 4px;font-size:13px;font-weight:400;color:var(--mute)}
+nav button{width:100%;padding:8px 10px;position:relative}nav button b{margin-left:auto;font-weight:400;color:var(--mute)}
+nav button.on{background:var(--hot)}nav button.on::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:3px;border-radius:2px;background:var(--acc)}
+nav .fold{margin-top:auto;width:auto;align-self:flex-start}
+.slim nav span,.slim nav h4,.slim nav b{display:none}
+main{background:var(--back);border-radius:9px 0 0 0;display:flex;flex-direction:column}
+.bar{background:var(--side);display:flex;flex-wrap:wrap;gap:2px;padding:8px 12px;align-items:center;min-height:56px}
+.bar i{width:1px;height:26px;background:var(--line);margin:0 6px}
+.page{padding:12px 18px 24px;flex:1}
+.hint{text-align:center;color:var(--mute);margin:0 0 12px}
+.foot{grid-column:1/-1;display:flex;gap:16px;align-items:center;justify-content:space-between;padding:0 16px;font-size:13px;color:#d0d0d0;background:#1a1a1a}
+.tabs{display:flex;flex-wrap:wrap;align-items:flex-end}.tab{background:var(--card);border-radius:8px 8px 0 0;padding:8px 13px}
+.box{background:var(--card);border-radius:0 8px 8px 8px;margin-bottom:22px}.box.pad{padding:14px}
+.find{display:flex;align-items:center;gap:10px;padding:8px 12px;margin-bottom:0;border-radius:0 8px 0 0}.find input{flex:1;background:none;border:0;max-width:300px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse}th{font-weight:400;color:var(--mute);text-align:left}
+td,th{padding:7px 9px;white-space:nowrap}td.n,th.n{text-align:right}
+tr.r{cursor:default}tr.r:hover td{background:#323232}tr.sel td{background:var(--hot)!important}
+.m{color:var(--mute)}td .in{display:inline-flex;align-items:center;gap:8px}
+.tw{width:22px;padding:2px;justify-content:center;color:#ccc}
+.cols{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(300px,1fr);gap:20px;align-items:start}
+.apply{display:grid;grid-template-columns:minmax(270px,350px) minmax(0,1fr);gap:22px;align-items:start}
+label.f{display:block;margin-bottom:12px}label.f>span{display:block;color:var(--mute);font-size:13px;margin-bottom:4px}label.f>span.row{display:flex}label.f input,label.f select{width:100%}
+.row{display:flex;gap:8px;align-items:center}.row input{flex:1}
+.sw{width:42px;height:22px;border-radius:11px;background:#3a3a3a;border:1px solid #666;padding:0;position:relative;flex:none}.sw::after{content:"";position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#ddd}
+.sw.on{background:var(--acc);border-color:var(--acc)}.sw.on::after{left:23px;background:#0c2a3a}.sw.lock{opacity:.6;cursor:not-allowed}
+.pri{background:#0a78c8}.pri:hover:not(:disabled){background:#1788da!important}.pri:disabled{background:#333}.sec{background:#363636}
+.st{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:4px 8px;padding:9px 14px;align-items:center;border-top:1px solid #343434}.st:first-child{border:0}
+.st .p{grid-column:2/-1;height:5px;border-radius:3px;background:#444;overflow:hidden}.st .p div{height:100%;background:var(--acc)}
+.dot{width:15px;height:15px;border-radius:50%;background:#555;display:inline-block}.dot.ok{background:var(--go)}.dot.run{background:var(--acc)}
+.note{display:flex;gap:10px;padding:10px 14px}.note+.note{border-top:1px solid #343434}
+.menu{position:absolute;z-index:9;background:#2c2c2c;border:1px solid #4a4a4a;border-radius:9px;padding:6px;box-shadow:0 10px 30px #000a;display:grid;min-width:210px}.menu hr{border:0;border-top:1px solid #444;width:100%;margin:4px 0}
+.veil{position:absolute;inset:0;background:#0009;z-index:10;display:grid;place-items:start center;padding:80px 12px 20px;overflow:auto}
+.dlg{background:#262626;border:1px solid #3b7ea3;border-radius:10px;width:min(560px,100%);box-shadow:0 20px 60px #000c}.dlg.big{width:min(980px,100%)}
+.dlg header{display:flex;align-items:center;justify-content:space-between;padding:8px 8px 8px 16px;background:#1f1f1f;border-radius:10px 10px 0 0}.dlg>div{padding:16px}.dlg footer{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;align-items:center;padding:0 16px 16px}.dlg footer .m{margin-right:auto}
+.list{background:#1f1f1f;border-radius:7px;padding:8px 12px;overflow-wrap:anywhere}
+.opts{display:grid;gap:7px;margin:5px 0 14px}.opts input{width:17px;height:17px;vertical-align:-3px;margin:0 5px 0 0;accent-color:var(--acc)}
+.dest{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:16px}.dest button{flex-direction:column;background:var(--card);padding:16px 8px;border:1px solid transparent;white-space:normal}.dest .on{border-color:var(--acc);background:#22394a}
+code{background:#1a1a1a;padding:10px 12px;border-radius:6px;display:block;overflow-wrap:anywhere;font:13px/1.5 Consolas,monospace}
+h3{margin:0 0 10px;font-size:16px;font-weight:600}
+@media(max-width:900px){.cols,.apply{grid-template-columns:minmax(0,1fr)}.app{grid-template-columns:58px 1fr}nav span,nav h4,nav b{display:none!important}.foot span+span{display:none}}
+</style></head><body>
+<div class="guide" id="guide"></div>
+<div class="app" id="app"></div>
+<script>{
+const P={home:['<path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z" fill="#5aa9ff"/>'],upd:['<circle cx="12" cy="12" r="10" fill="#2aa5e0"/><path d="M7 11a5 5 0 0 1 9-2m1-2v3h-3M17 13a5 5 0 0 1-9 2m-1 2v-3h3" stroke="#fff" stroke-width="1.8" fill="none"/>'],
+go:['<circle cx="12" cy="12" r="10" fill="#2e9e78"/><path d="m10 8 6 4-6 4z" fill="#fff"/>'],copy:['<rect x="3" y="3" width="12" height="14" rx="2" fill="#7a8cff"/><rect x="9" y="8" width="12" height="13" rx="2" fill="#a9b5ff"/>'],
+fold:['<path d="M2 6a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" fill="#f5b431"/>'],iso:['<circle cx="12" cy="12" r="10" fill="#49a8f5"/><circle cx="12" cy="12" r="3.4" fill="#1f1f1f"/>'],
+wim:['<path d="m12 2 9 5v10l-9 5-9-5V7z" fill="#e39a2d"/><path d="m3 7 9 5 9-5M12 12v10" stroke="#7a4a06" stroke-width="1.5" fill="none"/>'],file:['<path d="M5 2h9l5 5v15H5z" fill="#4c9cf0"/><path d="M12 10v7m-3.500-3.500h7" stroke="#fff" stroke-width="2"/>'],
+down:['<path d="M7 17a5 5 0 1 1 1-10 6 6 0 0 1 11 3 4 4 0 0 1-1 7z" fill="#3fa0e8"/><path d="M12 10v9m-3-3 3 3 3-3" stroke="#fff" stroke-width="2" fill="none"/>'],ren:['<rect x="2" y="6" width="20" height="12" rx="3" fill="#5d73f0"/><path d="M12 3v18" stroke="#fff" stroke-width="2"/>'],
+bin:['<path d="M5 7h14l-1.200 14H6.200zM4 4h5l1-2h4l1 2h5v2H4z" fill="#ef5b67"/>'],eye:['<path d="M3 12c4-7 14-7 18 0-4 7-14 7-18 0z" fill="none" stroke="#a884f3" stroke-width="2"/><path d="m4 3 16 18" stroke="#a884f3" stroke-width="2"/>'],
+ref:['<path d="M5 12a7 7 0 0 1 12-5l2 2m0-5v5h-5M19 12a7 7 0 0 1-12 5l-2-2m0 5v-5h5" stroke="#35b58c" stroke-width="2.200" fill="none"/>'],exp:['<path d="m7 9 5-5 5 5M7 15l5 5 5-5" stroke="#4c9cf0" stroke-width="2.400" fill="none"/>'],col:['<path d="m7 4 5 5 5-5M7 20l5-5 5 5" stroke="#4c9cf0" stroke-width="2.400" fill="none"/>'],
+load:['<path d="M10 4h9v16h-9M3 12h11m-4-4 4 4-4 4" stroke="#35b58c" stroke-width="2.200" fill="none"/>'],find:['<circle cx="10" cy="10" r="6" stroke="#bbb" stroke-width="2" fill="none"/><path d="m15 15 6 6" stroke="#bbb" stroke-width="2"/>'],
+ham:['<path d="M4 6h16M4 12h16M4 18h16" stroke="#eee" stroke-width="2"/>'],x:['<path d="m6 6 12 12M18 6 6 18" stroke="#eee" stroke-width="1.800"/>'],warn:['<path d="M12 2 1 21h22z" fill="#ffc400"/><path d="M12 9v6m0 2v2" stroke="#222" stroke-width="2.200"/>'],info:['<circle cx="12" cy="12" r="10" fill="#2f86d6"/><path d="M12 6v2m0 3v7" stroke="#fff" stroke-width="2.200"/>'],
+side:['<rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="#4c9cf0" stroke-width="2"/><rect x="3" y="5" width="7" height="14" fill="#4c9cf0"/>'],set:['<circle cx="12" cy="12" r="7" fill="none" stroke="#bbb" stroke-width="4" stroke-dasharray="3.660 1.840"/><circle cx="12" cy="12" r="5" fill="none" stroke="#bbb" stroke-width="2"/>'],
+net:['<rect x="3" y="4" width="18" height="6" rx="1.500" fill="#4c9cf0"/><rect x="3" y="13" width="18" height="6" rx="1.500" fill="#3a7fc8"/><path d="M6 7h2m-2 9h2" stroke="#fff" stroke-width="2"/>'],usb:['<rect x="7" y="9" width="10" height="13" rx="2" fill="#35b58c"/><rect x="9" y="2" width="6" height="7" fill="#bbb"/>'],
+cd:['<path d="m6 9 6 6 6-6" stroke="#ccc" stroke-width="2.200" fill="none"/>'],cr:['<path d="m9 6 6 6-6 6" stroke="#ccc" stroke-width="2.200" fill="none"/>'],
+logo:['<path d="m12 12 10 4.500L12 21 2 16.500z" fill="#2f6fae"/><path d="m12 8 10 4.500L12 17 2 12.500z" fill="#6fb4e8"/><path d="m12 3 10 4.500L12 12 2 7.500z" fill="#f08a2c"/>']};
+const ic=(n,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true">${P[n][0]}</svg>`;
+const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const fresh=()=>[
+ {id:1,v:'26H2',os:'Windows 11 x64',dir:'D:\\Images',name:'Win11_26H2_26300.10248_Business_en-US_x64.iso',k:'iso',build:'26300.10248',size:'8,452',date:'9 Dec  9:36 AM',open:1,inner:'install.wim',eds:['Windows 11 Enterprise','Windows 11 Pro','Windows 11 Education']},
+ {id:2,v:'25H2',os:'Windows 11 x64',dir:'D:\\ISO_Archive',tree:1,sub:'Windows',name:'Win11_25H2_Pro 12-26.iso',k:'iso',build:'26200.10248',size:'8,686',date:'9 Dec 10:12 AM',inner:'install.swm (3 parts)',eds:['Windows 11 Pro']},
+ {id:3,v:'25H2',os:'Windows 11 x64',dir:'D:\\ISO_Archive',tree:1,name:'ImageMaker_25H2.iso',k:'iso',build:'26200.9445',size:'12,168',date:'18 Aug  2:52 PM',inner:'install.wim',eds:['Windows 11 Home','Windows 11 Pro','Windows 11 Enterprise']},
+ {id:4,v:'24H2',os:'Windows 11 x64',dir:'D:\\Images',name:'26100.4349_CLIENTBUSINESS_VOL_x64_en-us.esd',k:'wim',build:'26100.4349',size:'4,399',date:'7 Jun 2025 10:58 AM',inner:'install.esd',eds:['Windows 11 Enterprise','Windows 11 Pro']},
+ {id:5,v:'22H2',os:'Windows 10 x64',dir:'D:\\Images',name:'Win10_22H2_English_x64.iso',k:'iso',build:'19045.2965',size:'5,819',date:'14 Oct 2025  8:01 AM',inner:'install.esd',eds:['Windows 10 Home','Windows 10 Pro']}];
+const U=[{t:'2026-12 Windows 11 Security Update',kb:'KB5143899',d:'18 Dec',v:'26300.10253',p:'D:\\Patches\\windows11.0-kb5143899-x64.msu',s:'5,018'},{t:'2026-12 Windows 11 Update',kb:'KB5143579',d:'9 Dec',v:'26300.10251',p:'D:\\Patches\\windows11.0-kb5143579-x64.msu',s:'5,120'}];
+const EX=[['KB5043080 - 2024-09 Windows 11 Security Update','26100.1742','Staged'],['KB5121794 - Windows 11 26H2 (Enablement)','26100.9544','Installed'],['KB5135565 - Servicing Stack Update','26100.10248','Installed'],['KB5135566 - 2026-12 Windows 11 Security Update','26100.10248','Installed'],['KB5137299 - 2026-12 .NET Framework 3.5 and 4.8.1','4.8.10011','Installed']];
+let S,timer;
+const OLD={n:'WinSxS_25H2_Enterprise',b:'26200.9974',s:'14,310',d:'18 Nov  4:20 PM',age:35},NOW={n:'WinSxS_26H2_Pro',b:'26300.10248',s:'13,107',d:'Today',age:0};
+const reset=o=>{clearInterval(timer);S=Object.assign({pg:'home',imgs:fresh(),dirOpen:1,sel:'1/1',ed:null,ups:[],exo:{u:1,l:1,f:0},q:'',slim:0,stg:100,run:0,prog:0,name:'WinSxS',ver:'disp',edn:1,fmt:'my',cache:[],out:'D:\\RepairWim',dest:'net',copied:0,dlg:null,menu:null,ren:0},o);draw()};
+const steps=[['Start, nothing added',{imgs:[],sel:''}],['Images added',{cache:[OLD]}],['Edition loaded',{cache:[NOW,OLD],ed:'1/1',pg:'updates'}],['Updates added',{cache:[NOW,OLD],ed:'1/1',pg:'updates',ups:U}],['Ready to build',{cache:[NOW,OLD],ed:'1/1',pg:'apply',ups:U}],['Building',{cache:[NOW],ed:'1/1',pg:'apply',ups:U,run:1,prog:46}],['Done',{cache:[NOW],ed:'1/1',pg:'apply',ups:U,run:2,prog:100}],['WIM made, back on Home',{cache:[NOW],sel:'c:0'}],['Copy',{cache:[NOW],ed:'1/1',pg:'copy',ups:U,run:2,prog:100}]];
+const at=k=>{const [i,e]=(k||'/').split('/');const g=S.imgs.find(x=>x.id==i);return g&&{g,e:g.eds[e]}},cur=()=>at(S.ed),pick=()=>at(S.sel);
+const DATE={my:'12-26',mdy:'12-23-26'};
+const file=()=>{const c=cur()||at('1/1');return [S.name,{disp:c.g.v,build:c.g.build}[S.ver],S.edn&&c.e.split(' ').pop(),DATE[S.fmt]].filter(Boolean).join('_')+'.wim'};
+const nav=(k,i,t,n)=>`<button data-go="${k}" class="${S.pg==k?'on':''}" title="${t}">${ic(i)}<span>${t}</span>${n?`<b>${n}</b>`:''}</button>`;
+function home(){
+ const q=S.q.toLowerCase(),L=S.imgs.filter(g=>(g.name+g.v+g.os+g.eds).toLowerCase().includes(q));let h='',os,v,d;
+ const row=(ind,html,g,key,cells='<td></td><td></td><td></td><td></td>')=>`<tr class="r ${S.sel==key?'sel':''}" ${key?`data-sel="${key}"`:''}><td style="padding-left:${12+ind*24}px"><span class="in">${html}</span></td>${cells}</tr>`;
+ for(const g of L){
+  if(g.os!=os){h+=row(0,`<span class="m">${g.os}</span>`);os=g.os;v=d=0}
+  if(g.v!=v){h+=row(1,`<span class="m">${g.v}</span>`);v=g.v;d=0}
+  if(g.dir!=d){h+=g.tree?row(2,`<button class="tw" data-dir>${ic(S.dirOpen?'cd':'cr',16)}</button>${ic('fold')} ${g.dir}`,g,'dir'):row(2,`<span>${g.dir.split('\\').pop()}</span> <span class="m">${g.dir}</span>`);d=g.dir}
+  if(g.tree&&!S.dirOpen)continue;
+  const a=g.tree?3:2;
+  h+=row(a,`<button class="tw" data-open="${g.id}" aria-label="Expand">${ic(g.open?'cd':'cr',16)}</button>${ic(g.k)} ${S.ren==g.id?`<input id="ren" value="${esc(g.name)}" size="44">`:(g.sub?`<span class="m">${g.sub}\\</span>`:'')+esc(g.name)}`,g,g.id+'/',`<td>${g.build}</td><td></td><td class="n m">${g.size}</td><td class="n m">${g.date}</td>`);
+  if(g.open){h+=row(a+1.700,`${ic('wim',17)} ${g.inner}`,g,'',`<td></td><td class="m">read-only</td><td></td><td></td>`);
+   g.eds.forEach((e,i)=>h+=row(a+2.700,`${i+1}. ${e}`,g,g.id+'/'+i,`<td>${g.build}</td><td>${S.ed==g.id+'/'+i?'<span style="color:#6fd3ae">Loaded</span>':''}</td><td></td><td></td>`))}
+ }
+ const K=S.cache.map((x,i)=>`<tr class="r ${S.sel=='c:'+i?'sel':''}" data-sel="c:${i}"><td><span class="in">${ic('fold')} ${x.n}</span></td><td>${x.b}</td><td>${x.age>=30?`<span style="color:#ffcf70">${x.age} days old, deleted before the next build</span>`:S.ed&&!i?S.stg<100?'Staging '+S.stg+' %':'In use':'WIM made, kept until 22 Jan'}</td><td class="n m">${x.s}</td><td class="n m">${x.d}</td></tr>`).join('');
+ return `<p class="hint">Add a Windows image, choose the edition, and press Load. Takes ISO, WIM, ESD and SWM files of Windows 10 and 11.</p>
+ <div class="tabs"><div class="tab">Images</div><button data-act="addfile">${ic('file')} File</button><button data-act="adddir">${ic('fold')} Directory</button></div>
+ <div class="box find">${ic('find',18)}<input id="q" placeholder="type here to filter" value="${esc(S.q)}" aria-label="Filter"></div>
+ <div style="height:16px"></div>${K?`<div class="tabs"><div class="tab">Temporary WinSxS</div><button data-act="where" class="m" title="Open the folder">${ic('cr',16)} D:\\WinSxSForge\\Work</button></div><div class="box scroll"><table><tr><th></th><th>Build</th><th>Status</th><th class="n">Size (MB)</th><th class="n">Last change</th></tr>${K}</table></div>`:""}<div class="tabs"><div class="tab">Read-only</div></div>
+ <div class="box scroll">${L.length?`<table><tr><th></th><th>Build</th><th>Status</th><th class="n">Size (MB)</th><th class="n">Last change</th></tr>${h}</table>`:`<p style="padding:34px;text-align:center" class="m">${S.q?'Nothing fits this filter.':'No images yet. Press <b>File</b> for one image, or <b>Directory</b> for every image in a folder and its subfolders.'}</p>`}</div>`}
+function updates(){const c=cur();const grp=(k,t,b)=>`<tr class="r"><td colspan="3"><button class="tw" data-ex="${k}">${ic(S.exo[k]?'cd':'cr',16)}</button> ${t}</td></tr>${S.exo[k]?b:''}`;
+ return `<p class="hint">Add the updates that go into the WIM. They must be for ${c.g.os.replace(' x64','')} ${c.g.v}.</p><div class="cols"><div>
+ <div class="tabs"><div class="tab">Updates</div><button data-act="upfile">${ic('file')} File</button><button data-act="updir">${ic('fold')} Directory</button><button data-act="download">${ic('down')} Download</button></div>
+ <div class="box scroll">${S.ups.length?`<table><tr><th>Name</th><th>Article</th><th>Build date</th><th>Version</th><th>Path</th><th class="n">Size (MB)</th></tr>${S.ups.map((u,i)=>`<tr class="r ${S.usel==i?'sel':''}" data-usel="${i}"><td>${u.t}</td><td>${u.kb}</td><td class="m">${u.d}</td><td>${u.v}</td><td class="m" title="${u.p}" style="max-width:190px;overflow:hidden;text-overflow:ellipsis">${u.p}</td><td class="n">${u.s}</td></tr>`).join('')}</table>`:`<p style="padding:34px;text-align:center" class="m">No updates added. You can also build without any: the WIM then has the image as it is.</p>`}</div></div>
+ <div><div class="tabs"><div class="tab">Existing packages</div></div><div class="box scroll"><table><tr><th>Name</th><th>Version</th><th>Status</th></tr>
+ ${grp('u','Updates',EX.map(e=>`<tr class="r"><td title="${e[0]}" style="padding-left:40px;max-width:215px;overflow:hidden;text-overflow:ellipsis">${e[0]}</td><td>${e[1]}</td><td>${e[2]}</td></tr>`).join(''))}
+ ${grp('l','Languages','<tr class="r"><td style="padding-left:40px">English (en-US)</td><td>26100.1742</td><td>Staged</td></tr>')}
+ ${grp('f','Features',['.NET Framework 3.5|Disabled','Hyper-V|Disabled','Internet Information Services|Disabled','Windows Sandbox|Disabled','Print to PDF|Enabled'].map(f=>`<tr class="r"><td style="padding-left:40px">${f.split('|')[0]}</td><td></td><td>${f.split('|')[1]}</td></tr>`).join(''))}</table></div></div></div>`}
+function apply(){const c=cur(),n=S.ups.length,old=S.cache.filter(x=>x.age>=30),all=[['Stage WinSxS of '+c.e+' (started with Load)','12.8 GB'],...old.map(o=>['Delete '+o.n+' ('+o.age+' days old)',o.s+' MB']),...S.ups.map(u=>['Add '+u.kb+' - '+u.t,u.s+' MB']),['Check the WinSxS folder',''],['Build '+esc(file()),''],['Check the WIM','']];
+ const pos=1+S.prog/100*(all.length-1);
+ const lock=S.run?'disabled':'';
+ return `<p class="hint">${S.run==2?'The WIM is ready. Press Done, or go on to Copy.':S.run?'You can leave this page. The work goes on.':'Check the list, then press Process.'}</p><div class="apply"><div>
+ <div class="tabs"><div class="tab">Create WIM</div></div><div class="box pad">
+ <label class="f"><span>Name</span><input id="name" value="${esc(S.name)}" ${lock}></label>
+ <div class="m" style="font-size:13px">Add to the name</div><div class="opts">${[['ver','disp','Display version',c.g.v],['ver','build','OS build',c.g.build],['edn',1,'Edition',c.e.split(' ').pop()],['fmt','my','Date, MM-YY',DATE.my],['fmt','mdy','Date, MM-DD-YY',DATE.mdy]].map(o=>`<label><input type="checkbox" data-opt="${o[0]}" value="${o[1]}" ${S[o[0]]==o[1]?'checked':''} ${lock}> ${o[2]} <span class="m">${o[3]}</span></label>`).join('')}</div>
+ <label class="f"><span>Save in</span><span class="row"><input id="out" value="${esc(S.out)}" ${lock}><button class="sec" ${lock}>Browse...</button></span></label>
+ <div class="m">The file will be</div><div id="made" style="overflow-wrap:anywhere">${esc(S.out+'\\'+file())}</div></div>
+ <div class="tabs"><div class="tab">Temporary WinSxS folder</div></div>
+ <div class="box pad m">Kept after the build. You find it on Home, where you can open or delete it. If it is still there after 30 days, it is deleted before the next build.</div></div>
+ <div>${S.run==2?`<div class="box pad row" style="border-radius:8px;background:#1f3d33;flex-wrap:wrap"><span class="dot ok"></span><span style="flex:1">Finished without errors in 41 minutes. ${esc(file())}, 9.7 GB</span><button class="sec" data-act="done">Done</button><button class="pri" data-go="copy">Go to Copy</button></div>`:''}
+ ${S.run?'':`<div class="tabs"><div class="tab">Notes</div></div><div class="box"><div class="note">${ic('info')}<span>Needs about 45 GB free on D: while it works. 445 GB are free.</span></div>${n?`<div class="note">${ic('info')}<span>This image was made with older versions removed. Some parts of the updates can be left out. The result says which.</span></div>`:''}<div class="note">${ic('info')}<span>One WIM holds one edition. For Home, Pro and Enterprise, build three.</span></div></div>`}
+ <div class="tabs"><div class="tab">${c.g.inner} - ${c.e}</div></div><div class="box">
+ ${all.map((s,i)=>{const p=!i?S.stg:S.run==2?100:S.run?Math.max(0,Math.min(100,(pos-i)*100)):0;return `<div class="st"><span class="dot ${p>=100?'ok':p>0?'run':''}"></span><span>${s[0]}</span><span class="m">${p>0&&p<100?Math.round(p)+' %':s[1]}</span>${p>0&&p<100?`<div class="p"><div style="width:${p}%"></div></div>`:''}</div>`}).join('')}</div></div></div>`}
+function copy(){const D={net:['net','Network share','\\\\server\\share\\RepairWim'],dir:['fold','Folder','E:\\Backup\\RepairWim'],usb:['usb','USB drive','F:  REPAIR (58 GB, 51 GB free)']},t=S.dest=='usb'?'F:':D[S.dest][2];
+ return `<p class="hint">Copy the finished WIM to where your PCs can use it.</p><div style="max-width:860px;margin:auto"><label class="f"><span>WIM</span><select id="w"><option>${esc(S.out+'\\'+file())}  (9.7 GB, made today)</option><option>D:\\RepairWim\\WinSxS_26H2_Pro_11-26.wim  (9.6 GB)</option></select></label>
+ <div class="dest">${Object.entries(D).map(([k,v])=>`<button data-dest="${k}" class="${S.dest==k?'on':''}">${ic(v[0],30)}${v[1]}</button>`).join('')}</div>
+ <label class="f"><span>Copy to</span><span class="row"><input id="to" value="${D[S.dest][2]}"><button class="sec">Browse...</button></span></label>
+ <div class="row" style="margin-bottom:22px"><button class="pri" data-act="copy">${ic('copy')} Copy</button><span class="m">${S.copied?'Copied, and the copy was compared with the original.':'The copy is compared with the original afterwards.'}</span></div>
+ <h3>Repair a PC with it</h3><code>DISM /Online /Cleanup-Image /RestoreHealth /Source:"wim:${esc(t+'\\'+file())}:1" /LimitAccess</code><p class="m">Run it as administrator on the PC, then run sfc /scannow.</p></div>`}
+const bars={home:()=>{const k=S.sel.startsWith('c:'),g=S.sel&&S.sel!='dir'&&!k,e=g&&S.sel.split('/')[1]!=='';return `<button data-act="load" ${e?'':'disabled'}>${ic('load')} Load</button><i></i><button data-act="rename" ${g&&!e?'':'disabled'}>${ic('ren')} Rename</button><button data-act="where" ${S.sel?'':'disabled'} title="Open file location">${ic('fold')}</button><button data-act="expand" title="Expand all">${ic('exp')}</button><button data-act="collapse" title="Collapse all">${ic('col')}</button><button data-act="refresh">${ic('ref')} Refresh</button><i></i><button data-act="forget" ${S.sel&&!k?'':'disabled'} title="Forget">${ic('eye')} Forget</button><button data-act="del" ${k||g&&!e?'':'disabled'} title="Delete">${ic('bin')} Delete</button>`},
+updates:()=>`<button data-act="where" ${S.usel==null?'disabled':''}>${ic('fold')} Open file location</button><button data-act="upoff" ${S.usel==null?'disabled':''}>${ic('eye')} Take off the list</button><i></i><button data-act="upclear" ${S.ups.length?'':'disabled'}>${ic('ref')} Reset</button>`,
+apply:()=>S.run==1?`<button data-act="stop">${ic('x')} Cancel</button>`:`<button data-act="process" ${S.run?'disabled':''}>${ic('go')} Process</button><i></i><button data-act="unload">${ic('ref')} Unload the image</button>`,copy:()=>`<button data-act="copy">${ic('copy')} Copy</button>`};
+const dlg=(t,b,f,big)=>`<div class="veil"><div class="dlg ${big?'big':''}" role="dialog" aria-label="${t}"><header>${t}<button data-act="close" aria-label="Close">${ic('x',18)}</button></header><div>${b}</div><footer>${f}</footer></div></div>`;
+const yes=(a,t='Yes')=>`<button class="sec" data-act="${a}">${t}</button><button class="pri" data-act="close">No</button>`;
+const D={
+ forget:()=>{const L=S.sel=='dir'?S.imgs.filter(g=>g.tree):[pick().g];return dlg('Forget',`<div class="row" style="margin-bottom:12px">${ic('eye',30)}<span>Take ${L.length>1?'these '+L.length+' images':'this image'} off the list? The files stay on the disk.</span></div><div class="list">${L.map(g=>esc(g.dir+'\\'+(g.sub?g.sub+'\\':'')+g.name)).join('<br>')}</div>`,yes('forgetyes'))},
+ del:()=>S.sel.startsWith('c:')?dlg('Delete',`<div class="row" style="margin-bottom:12px">${ic('warn',34)}<span>Delete this temporary WinSxS folder? The WIM made from it stays. The folder does not go to the Recycle Bin, but it can be made again.</span></div><div class="list">D:\\WinSxSForge\\Work\\${S.cache[+S.sel.slice(2)].n}</div>`,yes('delyes')):dlg('Delete',`<div class="row" style="margin-bottom:12px">${ic('warn',34)}<span>Move this file to the Recycle Bin? It is taken off the list too.</span></div><div class="list">${esc(pick().g.dir+'\\'+pick().g.name)}</div>`,yes('delyes')),
+ linux:()=>dlg('Not a Windows image',`<div class="row" style="margin-bottom:12px">${ic('warn',34)}<span>There is no Windows installation in this file, so it was not added. It looks like a Linux ISO.</span></div><div class="list">D:\\Downloads\\ubuntu-26.04-desktop-amd64.iso</div>`,`<button class="pri" data-act="close">OK</button>`),
+ have:()=>dlg('Already installed',`<div class="row" style="margin-bottom:12px">${ic('info',32)}<span>This image already has these updates. They were not added.</span></div><div class="list">KB5135566 - 2026-12 Windows 11 Security Update (26100.10248)<br>KB5137299 - 2026-12 .NET Framework 3.5 and 4.8.1</div>`,`<button class="pri" data-act="close">OK</button>`),
+ about:()=>dlg('About',`<div class="row">${ic('logo',44)}<span><b>WinSxSForge 0.01</b>, test build<br><span class="m">Builds a WIM that DISM can repair Windows from.</span></span></div>`,`<button class="pri" data-act="close">OK</button>`),
+ settings:()=>dlg('Settings',`<label class="f"><span>Work folder, for the temporary WinSxS</span><span class="row"><input id="wf" value="D:\\WinSxSForge\\Work"><button class="sec">Browse...</button></span></label><label class="f"><span>Delete temporary WinSxS folders after</span><select id="dt"><option>30 days</option><option>60 days</option><option>Only by hand</option></select></label><label class="f"><span>Downloads folder</span><span class="row"><input id="df" value="D:\\WinSxSForge\\Downloads"><button class="sec">Browse...</button></span></label><label class="f"><span>Delete unused downloads after</span><select id="dd"><option>Never</option><option>30 days</option><option>90 days</option></select></label><label class="f"><span>Months to search</span><select id="ms"><option>3</option><option>6</option><option>12</option></select></label><label class="f"><span>Proxy</span><input id="px" placeholder="Same as Windows"></label><div class="row"><button class="sw on" data-tog aria-label="Debug mode"></button> Debug mode: more in the log, and a dump if the program crashes</div>`,`<button class="sec" data-act="close">Cancel</button><button class="pri" data-act="close">OK</button>`),
+ download:()=>{const c=cur();return dlg('Download updates - '+c.g.os+' '+c.g.v,`<div class="row" style="flex-wrap:wrap;margin-bottom:12px"><select id="mo"><option>Last 3 months</option><option>2026-12</option><option>2026-11</option></select><span class="m">or</span><input id="kb" placeholder="KB number" style="max-width:170px"><button class="sec">${ic('find',18)} Search</button></div><div class="scroll list"><table><tr><th></th><th>Update</th><th>Article</th><th>Version</th><th class="n">Size</th><th>State</th></tr>
+ ${[[1,'2026-12 Security Update','KB5143899','26300.10253','4.9 GB',''],[0,'2026-12 Update','KB5143579','26300.10251','5.0 GB','covered by KB5143899'],[-1,'2026-12 Security Update','KB5135566','26300.10248','5.0 GB','already in the image'],[-1,'2026-12 .NET Framework 3.5 and 4.8.1','KB5137299','4.8.10011','102 MB','already in the image'],[0,'2026-11 Preview Update','KB5132057','26300.10075','4.9 GB','older than the image']].map(r=>`<tr ${r[0]<0?'class="m"':''}><td><input type="checkbox" aria-label="${r[2]}" ${r[0]==1?'checked':''} ${r[0]<0?'disabled':''}></td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td class="n">${r[4]}</td><td>${r[5]||'not downloaded'}</td></tr>`).join('')}</table></div>`,`<span class="m">From the Microsoft Update Catalog. Each file is checked after the download.</span><button class="sec" data-act="close">Cancel</button><button class="pri" data-act="got">Download and add</button>`,1)}};
+function draw(){const L=!!S.ed;if(!L&&S.pg!='home')S.pg='home';
+ guide.innerHTML='<span>Mockup with sample data. Everything can be clicked. Jump to:</span>'+steps.map((s,i)=>`<button data-step="${i}" class="${S.step==i?'on':''}">${s[0]}</button>`).join('');
+ const c=cur();app.className='app'+(S.slim?' slim':'');
+ app.innerHTML=`<div class="title"><button data-act="ham" aria-label="Menu">${ic('ham')}</button><div class="win" aria-hidden="true"><span>─</span><span>□</span><span>✕</span></div></div>
+ <nav><div class="logo">${ic('logo',30)}<span>WinSxSForge</span></div>${nav('home','home','Home',S.imgs.length)}${L?`<h4>Integrate</h4>${nav('updates','upd','Updates',S.ups.length)}<h4>Finish</h4>${nav('apply','go','Apply',S.run==1?Math.round(S.prog)+' %':'')}${nav('copy','copy','Copy')}`:''}<button class="fold" data-act="slim" title="Small menu">${ic('side')}</button></nav>
+ <main><div class="bar">${bars[S.pg]()}</div><div class="page">${{home,updates,apply,copy}[S.pg]()}</div></main>
+ <div class="foot"><span>${S.run==1?'Building the WIM: '+Math.round(S.prog)+' %':S.run==2?'Finished':L?S.stg<100?'Staging WinSxS: '+S.stg+' %. You can add updates meanwhile':'Staged':'Ready'}</span><span>${L&&c?`${c.e} ${c.g.v} x64 - 10.0.${c.g.build}`:'0.01 test build'}</span></div>
+ ${S.menu?`<div class="menu" style="left:${S.menu.x}px;top:${S.menu.y}px">${S.menu.h}</div>`:''}${S.dlg?D[S.dlg]():''}`;
+ if(S.ren){const r=document.getElementById('ren');if(r){r.focus();r.onkeydown=e=>{if(e.key=='Enter')r.blur();if(e.key=='Escape'){S.ren=0;draw()}};r.onblur=()=>{if(!S.ren)return;const g=S.imgs.find(g=>g.id==S.ren);if(r.value.trim())g.name=r.value.trim();S.ren=0;draw()}}}}
+const tick=()=>{clearInterval(timer);timer=setInterval(()=>{S.prog+=1.200;if(S.prog>=100){S.prog=100;S.run=2;clearInterval(timer)}if(S.pg=='apply'||S.run==2)draw()},220)};
+const item=(a,i,t)=>`<button data-act="${a}">${ic(i)} ${t}</button>`;
+const A={close(){},ham(){S.menu={x:8,y:42,h:item('settings','set','Settings')+item('report','file','Make a report...')+item('logs','fold','Open the log folder')+'<hr>'+item('about','info','About WinSxSForge')}},settings(){S.dlg='settings'},about(){S.dlg='about'},slim(){S.slim=!S.slim},
+ addfile(){if(!S.imgs.length){S.imgs=fresh().slice(0,1);S.sel='1/1'}else S.dlg='linux'},adddir(){S.imgs=fresh();S.sel=S.sel||'1/1'},
+ load(){S.ed=S.sel;S.pg='updates';S.run=0;S.stg=0;clearInterval(timer);timer=setInterval(()=>{S.stg=Math.min(100,S.stg+4);if(S.stg>=100)clearInterval(timer);if(!S.dlg&&!S.menu&&!/INPUT|SELECT/.test(document.activeElement.tagName))draw()},250);const c=cur();const n='WinSxS_'+c.g.v+'_'+c.e.split(' ').pop();S.cache=[{n,b:c.g.build,s:'13,107',d:'Today',age:0},...S.cache.filter(x=>x.n!=n)]},unload(){S.ed=null;S.ups=[];S.run=0;S.pg='home'},rename(){S.ren=+S.sel.split('/')[0]},
+ expand(){S.dirOpen=1;S.imgs.forEach(g=>g.open=1)},collapse(){S.imgs.forEach(g=>g.open=0);S.dirOpen=0},forget(){S.dlg='forget'},del(){S.dlg='del'},
+ forgetyes(){S.imgs=S.imgs.filter(g=>S.sel=='dir'?!g.tree:g!=pick().g);S.sel='';if(!cur())S.ed=null},delyes(){if(S.sel.startsWith('c:')){const i=+S.sel.slice(2);S.cache=S.cache.filter((x,k)=>k!=i);S.sel='';if(!i&&S.ed)A.unload();return}const x=pick().g;S.imgs=S.imgs.filter(g=>g!=x);S.sel='';if(!cur())S.ed=null},
+ upfile(){if(S.ups.length)S.dlg='have';else S.ups=U.slice(1)},updir(){S.ups=U.slice();S.dlg='have'},download(){S.dlg='download'},got(){S.ups=U.slice()},upoff(){S.ups=S.ups.filter((u,i)=>i!=S.usel);S.usel=null},upclear(){S.ups=[];S.usel=null},
+ process(){S.run=1;S.stg=100;S.prog=0;tick()},stop(){clearInterval(timer);S.run=0;S.prog=0},done(){A.unload();S.cache=S.cache.filter(x=>x.age<30)},copy(){S.copied=1}};
+document.addEventListener('click',e=>{const t=e.target.closest('[data-step],[data-go],[data-act],[data-open],[data-dir],[data-ex],[data-dest],[data-tog],[data-sel],[data-usel]');const had=S.menu;
+ if(!t){if(had){S.menu=null;draw()}return}const d=t.dataset;S.menu=null;
+ if('step' in d){reset({...steps[d.step][1],step:+d.step});if(S.run==1)tick();return}
+ if('tog' in d){t.classList.toggle('on');return}
+ if(d.go)S.pg=d.go;else if('act' in d){if(t.disabled)return;S.dlg=null;(A[d.act]||(()=>{}))()}else if(d.open){const g=S.imgs.find(g=>g.id==d.open);g.open=!g.open}else if('dir' in d)S.dirOpen=!S.dirOpen;else if(d.ex)S.exo[d.ex]=!S.exo[d.ex];else if(d.dest){S.dest=d.dest;S.copied=0}else if(d.sel){if(e.target.id=='ren'||S.sel==d.sel)return had&&draw();S.sel=d.sel}else if(d.usel)S.usel=+d.usel;
+ draw()});
+document.addEventListener('dblclick',e=>{const t=e.target.closest('[data-sel]');if(t&&/\/\d/.test(t.dataset.sel)){S.sel=t.dataset.sel;A.load();draw()}});
+document.addEventListener('contextmenu',e=>{const t=e.target.closest('[data-sel]');if(!t)return;e.preventDefault();S.sel=t.dataset.sel;const b=app.getBoundingClientRect(),dir=S.sel=='dir',ed=/\/\d/.test(S.sel);
+ S.menu={x:Math.min(e.clientX-b.left,b.width-230),y:e.clientY-b.top,h:S.sel.startsWith('c:')?item('where','fold','Explore directory')+'<hr>'+item('del','bin','Delete'):ed?item('load','load','Load'):dir?item('where','fold','Explore directory')+'<hr>'+item('forget','eye','Forget'):item('rename','ren','Rename')+item('where','fold','Open file location')+'<hr>'+item('forget','eye','Forget')+item('del','bin','Delete')};draw()});
+document.addEventListener('input',e=>{const i=e.target.id;if(i=='q'){S.q=e.target.value;draw();const q=document.getElementById('q');q.focus();q.setSelectionRange(S.q.length,S.q.length)}else if(i=='name'||i=='out'){S[i]=e.target.value;made.textContent=S.out+'\\'+file()}});
+document.addEventListener('change',e=>{const t=e.target,o=t.dataset.opt;if(o){S[o]=t.checked?t.value:'';draw()}});
+document.addEventListener('keydown',e=>{if(e.key=='Escape'&&(S.dlg||S.menu)){S.dlg=S.menu=null;draw()}});
+const guide=document.getElementById('guide'),app=document.getElementById('app');
+reset({...steps[1][1],step:1});
+}</script></body></html>

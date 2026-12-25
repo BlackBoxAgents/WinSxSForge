@@ -1,0 +1,942 @@
+
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" dir="ltr" html lang="en">
+<head>
+    <meta charset="utf-8"/>
+    <meta http-equiv="X-UA-Compatible" content="IE=7" />
+    
+    
+<noscript>
+    <div id="thanksNoScripting" visible="true">
+        <div id="thanksNoScriptingIntro" class="textContentPageBottomSpacer">
+            <span id="ctl00_catalogHead_noscript_textScriptingError" class="contentTextItemSpacerNoBreak"><span class="contentTextInline">To obtain updates from this website, scripting must be enabled.</span></span>
+        </div>
+        <div id="thanksNoScriptingHowTo" class="textContentPageBottomSpacer">
+            <span id="ctl00_catalogHead_noscript_textScriptingIntroError" class="contentTextItemSpacerNoBreak">To use this site to find and download updates, you need to change your security settings to allow ActiveX controls and active scripting. To get updates but allow your security settings to continue blocking potentially harmful ActiveX controls and scripting from other sites, make this site a trusted website:</span>
+            <div id="listNoScriptDiv" class="listOrdered">
+                <span class="listItem">
+                    <span id="ctl00_catalogHead_noscript_textScriptingHowToError" class="contentTextItemSpacerNoBreak">In Internet Explorer, click <span class="contentTextInline">Tools</span>, and then click <span class="contentTextInline">Internet Options</span>.</span>
+                </span><span class="listItem">
+                    <span id="ctl00_catalogHead_noscript_textScriptingHowToError2" class="contentTextItemSpacerNoBreak">On the <span class="contentTextInline">Security</span> tab, click the <span class="contentTextInline">Trusted Sites</span> icon. </span>
+                </span><span class="listItem">
+                    <span id="ctl00_catalogHead_noscript_textScriptingHowToError3" class="contentTextItemSpacerNoBreak">Click <span class="contentTextInline">Sites</span> and then add these website addresses one at a time to the list:
+You can only add one address at a time and you must click <span class="contentTextInline">Add</span> after each one:</span>
+                </span>
+                <div id="listSubNoScriptDiv" class="listUnOrderedSub">
+                    <span class="listItem">
+                        <span id="ctl00_catalogHead_noscript_textScriptingHowToError3a" class="contentTextItemSpacerNoBreak">http://*.update.microsoft.com </span>
+                    </span><span class="listItem">
+                        <span id="ctl00_catalogHead_noscript_textScriptingHowToError3b" class="contentTextItemSpacerNoBreak">https://*.update.microsoft.com </span>
+                    </span><span class="listItem">
+                        <span id="ctl00_catalogHead_noscript_textScriptingHowToError3c" class="contentTextItemSpacerNoBreak">http://download.windowsupdate.com</span>
+                    </span>
+                </div>
+            </div>
+        </div>
+        <div id="thanksNoScriptingNote" class="textContentPageBottomSpacer">
+            <span id="ctl00_catalogHead_noscript_textScriptingNoteError" class="contentTextItemSpacerNoBreak"><span class="contentTextInline">Note:</span> 
+ You might have to uncheck the <span class="contentTextInline"> Require server verification (https:) for all sites in the zone </span> option to enter all the addresses.</span>
+        </div>
+        <div id="errorNoScriptHelpOptions" class="listUnOrdered">
+            <span class="listItem"><a href="Faq.aspx" class="footerLink" >
+                <span id="ctl00_catalogHead_noscript_textSelfHelpOption1" class="contentTextItemSpacerNoBreak">Frequently Asked Questions</span>
+            </a></span><span class="listItem"><a href="Support.aspx" class="footerLink">
+                <span id="ctl00_catalogHead_noscript_textSelfHelpOption2" class="contentTextItemSpacerNoBreak">Help and Support</span>
+            </a></span>
+        </div>
+    </div>
+</noscript>
+  
+    
+
+    <title>Microsoft Update Catalog</title>
+    <link rel="stylesheet" type="text/css" href="Style/catalog.css" />
+    <link rel="search" type="application/opensearchdescription+xml" href="OpenSearch.aspx" 
+        title='Microsoft Update Catalog' />
+    <!-- <script type="text/javascript">
+	function supressError(message, url, line)
+	{
+	  var re = /^function\s*([^(]*)\s*\(([^)]*)\)/;
+	  var matches = null;
+	  if (arguments.caller != null) {
+	    matches = re.exec(arguments.caller.callee);
+	  }
+	  var argArray = new Array();
+	  var fName = 'unknown';
+	  if(matches)
+	  {
+	    if(matches[1] && matches[1].toString().length > 0)
+	       fName = matches[1].toString();
+	    if(matches[2] && matches[2].toString().length > 0)
+	    {
+	       var cleanMatches = new String(matches[2]).replace(/\s*/g,'');
+	       argArray = cleanMatches.split(',');
+	    }
+	  }
+	  var args = (argArray.length>0)?'':'none';
+	  for(var i=0; i<argArray.length; i++)
+	  {
+	    args += ((args=='')?'':', ') + argArray[i] + '(' + typeof(arguments.caller[i]) + '):';
+	    args += arguments.caller[i];
+	  }
+	  if(typeof(logger) != typeof(undefined) && logger != null)
+	    logger.log(logger.logLevelFatal, 'JavaScript Error: MESSAGE='+ message + '. URL=' + url + '. LINE='+ line + '. FUNCTION_NAME=' + fName +'. ARGUMENTS=' + args);
+	  else if(typeof(console) != typeof(undefined) && console != null)
+	    console.log('JavaScript Error: MESSAGE='+ message + '. URL=' + url + '. LINE='+ line + '. FUNCTION_NAME=' + fName +'. ARGUMENTS=' + args);
+	  var location = window.location.href.toLowerCase();
+	  if(location.indexOf('Error.aspx'.toLowerCase()) == -1)
+	    window.location.href = 'Error.aspx'  + '?id=' + Microsoft.UpdateServices.Catalog.Constants.ErrorScriptError;
+	  return true;
+	}
+	window.onerror = supressError;
+</script> -->
+    <script type="text/javascript">
+        var internetExplorer = false;
+        var basket;
+
+        function setBasketCount() {
+            basket.syncCache();
+            var basketCount = basket.get_count();
+            headerBasketCount.innerText = basketCount;
+            if (basketCount > 0) {
+                basketControl.className = "basketControl";
+                basketImageSpan.className = "basketControl";
+            }
+            else {
+                basketControl.className = "basketControlInActive";
+                basketImageSpan.className = "basketControlInActive";
+            }
+        }
+
+        function goToBasket() {
+            var updateIDs = getUpdateIds(basket.getAllUpdates());
+            if (updateIDs.replace(/^\s+|\s+$/g, '') == "") return;
+            basketForm.updateIDs.value = updateIDs;
+            var qs = new Microsoft.UpdateServices.Catalog.QueryString(window.location.search);
+            basketForm.action = Microsoft.UpdateServices.Catalog.Constants.PageViewBasket + qs.appendErrorsQS();
+            basketForm.submit();
+            return false;
+        }
+
+        function getUpdateIds(aUpdateIds) {
+            var basketUpdateIds = "";
+            for (i = 0; i < aUpdateIds.length; i++) {
+                basketUpdateIds += aUpdateIds[i].get_uid() + ",";
+            }
+
+            return basketUpdateIds;
+        }
+
+        function goToDetails(updateID) {
+            var windowName = updateID.replace(/-/g, Microsoft.UpdateServices.Catalog.Constants.EmptyString);
+            var qs = new Microsoft.UpdateServices.Catalog.QueryString(window.location.search);
+            var detailsDialog = window.open(Microsoft.UpdateServices.Catalog.Constants.PageScopedViewInline + qs.appendErrorsQS("?updateid=" + updateID),
+                                            windowName, 'height=560,width=740,status=no,toolbar=no,menubar=no,location=no,scrollbars=yes,resizable=1 ');
+            if (detailsDialog == null) {
+                detailsPopup.style.display = "block";
+            }
+            else {
+                detailsDialog.focus();
+            }
+            return false;
+        }
+
+        function propogateBasketState(url) {
+            var qs = new Microsoft.UpdateServices.Catalog.QueryString(window.location.search);
+            basketForm.action = url + qs.appendErrorsQS();
+            basketForm.submit();
+            event.cancelBubble = true;
+            event.returnValue = false;
+            return false;
+        }
+
+        function createMasterPageComponents(prerequisiteChecksPassed) {
+            var searchLink = $get('searchButtonLink');
+            var basketLink = $get('basketControl');
+            var basketImage = $get('basketImageSpan');
+            var searchBox = $get('ctl00$searchTextBox'.replace('$', '_'));
+            var masterContext = null;
+
+            if (navigator.language == "fr" || navigator.language == "fr-FR") {
+                document.getElementById("supportLinkBoxFrench").style.visibility = "visible";
+            }
+
+            else
+            {
+                document.getElementById("supportLinkBoxFrench").style.visibility = "hidden";
+            }
+
+            //separating out code block which requires all prerequisites checks to pass            
+            if (prerequisiteChecksPassed) {
+                var searchTextBox = new Microsoft.UpdateServices.Catalog.UI.SearchTextBox($get('ctl00$searchTextBox'.replace('$', '_')),
+                    'start your search...',
+                    searchBox.value,
+                    searchLink,
+                    'defaultSearchText'
+                    );
+                searchTextBox.initialize();
+
+                if (internetExplorer) {
+                    $addHandler(basketLink, "click", goToBasket);
+                    $addHandler(basketImage, "click", goToBasket);
+                    $addHandler(window, "focus", setBasketCount);
+                }
+
+                $addHandler(searchLink, "click", function (event) {
+                    event = event || window.event;
+                    event.cancelBubble = true;
+                    event.returnValue = false;
+                    var searchText = searchTextBox.get_searchText();
+                    if (searchText.replace(/^\s+|\s+$/g, '') == "") return false;
+                    var qs = new Microsoft.UpdateServices.Catalog.QueryString(window.location.search);
+                    var searchUrl = 'Search.aspx' + qs.appendErrorsQS('?q=' + encodeURIComponent(searchText));
+                    basketForm.action = searchUrl;
+                    basketForm.submit();
+                    return false;
+                });
+
+                masterContext = new Microsoft.UpdateServices.Catalog.UI.MasterPageContext(basketForm);
+                masterContext.initialize();
+
+                if (internetExplorer) {
+                    basket = Microsoft.UpdateServices.Catalog.DownloadBasket.get_instance();
+                    basket.contentChanged.add(setBasketCount);
+                    setBasketCount();
+                }
+
+                //cancel the enter key click for the mainform so it will not do a postback
+                var mainFormElement = $get('aspnetForm');
+                mainFormElement.onkeydown = function (event) {
+                    event = event || window.event;
+                    if ((event.which || event.keyCode) == Microsoft.UpdateServices.Catalog.Constants.EnterButtonKeyCode && (event.target || event.srcElement).id == 'ctl00$searchTextBox'.replace('$', '_')) {
+                        event.cancelBubble = true;
+                        event.returnValue = false;
+                        return false;
+                    }
+                    return true;
+                }
+
+                if (Microsoft.UpdateServices.Catalog.Constants.DownloadInformation != 'search') {
+                    window.focus();
+                    (searchTextBox.get_element()).focus();
+                }
+            }
+
+            return masterContext;
+        }
+    </script>
+
+</head>
+
+<body id="ltr"><div class="noDisplay" id="outerDivID">   
+    <form id="basketForm" method ="post" action="">
+        <input type="hidden" id="updateIDs" name="updateIDs" />
+        <input type="hidden" id="updateIDsBlockedForImport" name="updateIDsBlockedForImport" />        
+        <input type="hidden" id="contentImport" name="contentImport" value=""/>
+        <input type="hidden" id="sku" name="sku" value="" />
+        <input type="hidden" id="serverName" name="serverName" value=""/>
+        <input type="hidden" id="ssl" name="ssl" value=""/>
+        <input type="hidden" id="portNumber" name="portNumber" value=""/>
+        <input type="hidden" id="version" name="version" value=""/>    
+        <input type="hidden" id="protocol" name="protocol" value=""/>                
+    </form>
+   <form method="post" action="./Search.aspx?q=Cumulative+Update+Windows+11+version+25H2+x64+2026-12" id="aspnetForm">
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="QsPjMlZLPvctPlPO0AdAQ7mhQa0ywkFshcpWzAhiA50jQJwGA93r/YL3IZRb0YeZbyI3CAnkRsEA91cJkpxxV83e5heMkPXbqOEMImVqugmo/3riaxzsZ8XY6HOexJwngevoWjKpV++bGxOf0eNx9JaqLwAc05Yn2v5Bn0RUnMeZL2RNGKwil7Fh9zuek9TBfPH850XGVDoY5FQpJMSGws8RViP7aJvRth1IxI+ktLMJALS39jpoqpIC2eV7kpKZt8L1S8z6FA+TjdRvbRACjkmkRWtdYIQOn38lPI6RKCe7X+uxP/XSn0qxDooP3oN0txjAkSl2cVSYGRUitI8uyAkH7NQ5l+qfI0LoaN1KjGH1rau6Vz8+wC2/Bc3Fu8mIbSBY9UlMUOr/6salc1WBIu+0Si5QvbKdjynu9K0AZ3bz9uvtUK5+Kem1KpH+Hyy5Qnbl3nBgOWWOhQxifNnQj+6xpSFwSZrs1JGxbtxdLRfjmCfUafNkTtnh+eelBx+mgFVuuWp9ZC6vAsmOAbqtdOxJBqjgWmQnQ1bVlMmXM9ReT+Cs13N3d5yNynKxbGbvx+E9guOf4WvHCSLc3UY8UEPx/PD8hLmmAQzcDesYyq/7QLX42yJNgEaxolAN5S6ixX78r0ymoex9TPcRsQqUsaNndGo42DG2Oi1IwlXdB9c1MSGXXxhlaS9ysaf7daJOoRWl1sQuC+i+0QrivK2bKgSvfn5YHUtQbbHJdGQSO+ndcY03FQXemWeJx2QyeRNExJTR1Xo+1xDcTSTpOyDuyyUKqE2MohdIX7uy+UKHbQB9tvpWSDBUY/FThIz4JEjnjZycJorgSajF/ib9ul5gB52lY4pEm50219amHdkS0Woh/MaAmbzyCC7ao3eK5AfsSxVryMlnXtB5Fd10I9d1e6v48nHHPge5jlmmp2BCnC6UEsFT9MoNbb3lZ3yyBsBCUZFC1L15sY0q2EV18KQw95MAeuvjeIwfr/wQhM6YIT1U2xLeGHhtamycGPcqrHmzG4/eBvcjn1GU/rXYfWwEJOMZjH+LgAPVmwJPPgnSBQkVXjstx40X/LeDaDLEtgslcjB9dGBCI14CRdhrn2pXs1WxcO0D/W3U/5FQNsmZeDCgqkMAmTT0yQ7gEeei179Wab/krE3ugkxgxi3Mwj/J0Zv9sWRDmn5RApwZvh9/IjA2P/H510dW9eqTXtQ5TgE/T459pkY0BddGaWkAr+pEADhinJe03SEI1ajndRnuBuNfDOzanstenjQuh2a0/E6XjT4WL8VrrU1eHR0eJ5ANN2G4ipKNuZ4jL2PlLy5TJjsh2m4aBrmfKbkWWl7worn6kezesTL0o08xILuirSBch984OdkmBbRRDN0zQI2K8DwyBtzKR0/CZQg7TCeuTfQZ+WysrxN2DmCZbPQ64Q+DWEHgOb1owYodoDjSk3XbvxVM302T4aWxB6ZKd+GIoyT5GCY5p4JBBB+vd22DDKC9S9Bpb/9MUPQKSbUjC3OZRCyE2oZEwVmiw6V7KuFiLmY0Itv3L1acnKtjCKVMgQgMUP69W+RpYr+pmtqclnk+gg8UV7scMalXUQD3iBQbjpjAvNpxohIjiI4gmBvfqSNurrYIz1fldjAPkvAd07VrbA892m+d+5FpqeILXENQNeBjEdccLOciNWpESc+kK9rYSWu15JfhD171n9TntgXla6PVlOKWQUXcXxIviDT6rPb6CsCJVYR8fd3sy7JVvzb6P/bN5YsOjv63UMDcedF0HpIEDynpAwH43uDEsJ9Vsxg+w4uwJvzXfmoS4WQy9MOkEYkxWm9GrzAo/UujYV3KMqNZRX1J1Gdmz/tqC9Bqbn5niAVCDjrlqC/jQsHSzL4I78BhE2ZPY2IFBO3HDtJtyfDpJmCvBmchwqMh57H22A9gDSs07CGN/fGooBxqVAsKfIPCdrFo5TNwtwfE4VBCyWUAc9ftrsJ2K1JBZAs/wlnYtjRgZ5f6GERTMajLL5rKau7xGDswLq4FBlzfTmp001YH2AtqhtpZEU9Nz9mwQvRJM01WZCUjM7//IRylKBFgZc3cP2rzl57InW+spDh7tS3xmYGvG6P+bHAQet/OLJeLEvdsUbnX4CQiWgXflm9L86csJYU1O2Q9r8hlyZhmkJ0CAGLZyi5hOkb0w5ozQLRd5dHKNJBEubMAcfxPZSiUMrkTcoxUP1v/GTKazoTe8FNLRXzwWA1ln7pK4NsY8BalL6PCWfY2lOtY/LmejntRC5B7kr/HcPUlk2tdm1BUCbztgQRDzXk6jhj6RTHMwOusOQ7oi6QsKE3VrsT+e5/V0GF9ioKFWWgIOGSh5qFq/W17JqF3pm+uDcdtDZto2ZKf5lsDRwi44xuTqSXnW/mtg38fX4LpQYTsi8wsHOJfWZK+vMkoDlkPn47aEFArWPd0lr0xHzxUFUYPawA8aeei/Vc7tGDgxMEYUYTRnflRL0iAwewqI++2P4snlcw9/sn/prETR3pW7i/4Xu4sPLOLf3dOWOJE84MVsPKzeevWxHMnTXn7DaZ8droL23WEmOphbcFL1o02v1sfaITGvCNRyq3Mi7s2P/e/xVaxdYOCpf8/qTBSFE6lathFIkEbWlnl0OgJsRAlIznKnur9nu9o7jezRu3ql3ScLuSa426U23C0qZMUwjTDjZ5FDzq/uOU3ssYgiNRi7Dyzy4wID1dSustEgWYcg+GUIi+rGCVpq28lwH3uWsyGciKXTuNkSOzGsnv+dtCuipk5RIYPYfO2v7IIq06AFJXnapJlXF/ExAhQWPgt1XbwnZnq2URQUMso8UhMPiFE43qb0PaXXiMtWjLZGx5R7+tsjfFyobCVdU5lPfn8DzSGq/eCnl7GOA9013iPaRUMv46IAo3fls39rzYOCfGhGcy3hbVixUQNY/7eBzroKtHIztndIUbfiCUtThRWWzWKkJM3Xn/HDMuvWevS/R4IFf+Ha4H6mL2E68KG/9Uu0c34oQbfnGAPRQQL7I4OeDyTFRo2HX1VzPCGHNet6jrT6EyBi0B10v8KvF0MJWLAvIMa8ZTyFq7249KlZXqaGzCAV+ksx3SZvo0+dsV5pHS0ptI2hGn5MbOtGb1WfDrBwMsn29lVn7hRhVaO/PgrmmZP/RfSSTIlQdv0W0QnuCoGUDPFkH9pUlhg65XYKXvuuhM2WQBee2FXST6yrHHXXiYNyrRFFLPMj7T49rpEzxRWv6X92ObyuVF3SYmhBgcg90yuPkwcu3gfFbV5SOKIvecSbbBqq46CY9+NvM4/enkF/p2Stjr1HQZciV4o2DDhjwtD+zbTB+qh8mskUyTEwkOUKVLF3kLV6MfQgP7iJ0BRh5xg5zC8IvNWeXnGYe8nW6ta0aP/ycRwSYSxnJSDc81e7qBGOHDi85OFojiuhaGcf5oJ2xWWeg8j4LcbdfU9bH1+tvv3sHVrWmEn8ot0ROuqpK0EGzWTeCNcI11A+lz4SI+ZCxA5kOJnyFLhDN0lV4LbnjyJhdaNiUIsGsZjDNSTLS57WuCrKwCdj1nENH2mFNfRFa+TZkGI4Q20KEY3emRXZX7HPaTKeqkZKufacp3ASxuBO6Iy7ecyi1cgocXZ20M/mk7VfSxjAZGp8etu/MN3gHQTAPer4gu1aQt0fx8YivP57syUmxqDxG38hxVW68KaABvo0oaXjGOfJOwU1ugK6Q/NMD4KKvCXSkNlrXOvDrhW/2BbW5yQtlqdfZOWUfrK9EnqCqKgOd7RIe0wF6npiOOchaTDvnWR8TJxDM7sp2Ws7sQ2KEQ8nQfOLAU/QBvdZ9RBxoaTaqhdyt9IkCO7nr/S3LtViT+weqGwPeO4+q+1hTWP7l5jANPLcf3hqzO0ncpk4g619DH7aPLmtOmO9Jb9+K9G55gyQSYHp2Bvq5KlSgpgoQaJ/uBYdtXNNwr29kISrNGAtb+hI/brI1qjx+filf8s/eZcmbAT/BvYxDeulqHvl+v65auW5u5eEJdCRmFTHgNMfK22ryhrQYrIdGx5R/6ftgQP5KtBLXOYPc3YVyF3KubhNPiET/uap7AvjoCTJ6aMAINT+CFPSGpJN7kZsEBI8thHbTgJP7cJcV2i18ltgu35aZCtKc+Mq4M+HXYP4TMbloteSztf/MJk9jzg1ZOhle+k0KtIta7A6Km0kdL+kSuQNGc0JzouK/ppv7I4Tp/33VJSYUd8nemsRuWozTcaBJK1CQOYUxK7ZGIh5kh1bZzc9ceKyLWaAhq1ntMCcncmeNHObBtj2QLKloOGfa63Tx/TRgretQ8wISNuFZ9Pd+5GefOqhpjKjIZskPQdX61q7c4aCNXrzOIgLFO9DZw5fYhgoa4aiFl2T80rlLS/W1V1a9bgQa5afaGd+N32yUkAb1ET6ontKfZ/w82vY0F9sz8cb7S+Q/5uqYCxPgO3s1DO0cDwrVga1CAwwkamoe5/fvmDH4JB0QYKamWPU1TSwYfl20XAOFuo6ZIoq4RgOfZDo+kCUwd6DWCnnI2/3AxF6etH79cxhCZP7zzCMIfg6HZhptXn98IPU7ah3rtVD2gBz5nI/9Lh0fareLLQTDeG5VGEcNOlJiuxBgUMfcnXfSR+u3emq8ZnnoNAfD28xMuSYuag4btyHUKytrYkul8xXfo2iT7KH8c/PkWO0s4eOXn+NhST5CnzlQf4ZNpq/lUDLNU/lpiGRNUFvjpAMAkPb7kKkLpzX0IfAw4BPKM3VVar3AJ1XCxjM50K+umq8EA4hmG1AywENna4q2CDgLqVSBRpYGxfayY9PgmGHqkpPCevxTJvDZhTcnkHFCpmiaAcanMNVN4HI+vyKodrcY6BrjGL5ZSd7yStLBd+1RLu/CtHPSU/Ir9d5ItJLg+PM7/ELetifFbQ6WaNBMmDAOkNzGh0TdHWcxmNFf1iAhIecNTk/J1v94j9oK9ZkNXkmTd6YJ41cACNgOlEcEC7gUGSu88j780sLAXI8QoT2W/IUHMmku1H8rhsvDdStzcHUFITKxbJGz3K2FwknqDeXGo7jNe13nc3mxz00CFv7+f/RqnMHj83Eddav1nXpZRoTMFaaA7Bd8419QCqFdhNkpBN/diYdFKImk6wQXVcSrld0r3lz8GLyvFBfrs9GgHWhpLzvdKIH/ISw6UJJ30lrA9YD9cYtbPO7kz0XW/ip3F3vAROA0wWm0KmD5M9Jnf3G0XR2wjEZctzU1o/bu38fLtEY1HBFP2Cdp1/KIrHJ5dmvGzs+jSJoxCZS49yiWZX+6r6yZjNr9UBkGrz6pp4VTMXPAUjNiq717/oaO98QdvNvOQM46L8Pc6waRV4CeuMO8SyvE70gjA35NMGhHEVicppOYdOgrw1TnIcYc+M15bSUNXMdfL9Zv5P7E+tpA63KFUOnhYooV77A3le21HTTOaaJprgWVYT7SkfeZIQK/7sMfA253PAWunoSGokztFhH9xk9NXNKppIHSwuU3SgltjN0HOs4y57Q/s2HDPMRz3XKkXqVUvkuuTdIZwBKB3VSTHMYrPABgIr0+e5DpJgBek2LHxipbISfkyE05Lv3c/ZATrA8wDRCNqa6AMargcP9FLoRR0Jl3Ox8p+y7/lUd6jkRWavLTzxxgZrC/+HqExx9yizob3VZtKrTN9pTe7BgOBoILzrZ496wDivthX12yY5nBwOBovlgao3JOgKsnfOy90UTm0Vnree4vE7iSTHheIk9Zxt4TqBg3mRPGdBei5wFnZCJCQUcVmRTVLlmX3KPstrwN5Tj+fE+FmhRKhLxRfv9bt4a+nBVxzhVnphQqpyjWdkr5TPPpvJQontLY4R6TF7TeJaTOQdAm30nK7u1BedENWFHyQB43s2vpdj36WvR9AvCze7aACoNBC4LjoSbVJIwlpsDyPFoMne5j7jV0DUOiSnlhikDMOQZ+zuVuAFnWRzaNGjEwpUh1q/j07hv5fdj2O8i/Ud6d8tAIDfWyLOwdj/Xkf5ESNT9ZrMv6MJdtyZOwa+3+jwLLXRPQUP8UceT1Xe86NoFU6M9UyY6/Cwjx9xorBZ+yl6Y6MOLRa+SPPuToxstWxbSPkVoWwhIvQeuBDaTiz+8MioxwJNlEbRyq7gxqrPmJ2LB5EFRrfrevX3SKr1KXld+YJGeV7gfPVhA4YZaqJaY23MPMNvHv2kGldX3ETxUFc6Zd8BzCOB3NlrIZnzUKSaRifUHgrHK93jcKEx4Wm4wIqjICRVI6rvfrzm1sPg26RMvokOm+AprTezla+il6iiLJBgw6ST7Op2bvIj5p3P2PzBhXnZw6ynDPEW1gapmo1ZBI3AUAXZgfWmqX0A5zbY06HSgbzmhcr9l9E8MiTNXKuujgZFmTS7B7tTKHB1Fs6idfw/RzZDz7B/YpVK+gQb3J1eFuFgb/lZKgeB9DTeNny/QDmg8S4LsoHi5xO/Gc0D5S1xhDyJuiTE3tPgoJMwwg9h1kext6KWLJDo5eZz+8cAVGKoG8wq291KI03oasfDAioQjKcchkjcPKmZkZdZJX7ZljEGqFlkyvGFqlZZBur4E2mW+eIil+jjiejZGXlUmg+xNRiwT9KWqFMob8WhCCEiFY0HADJd6byMhHptRcM7q4meo1qNKsRsoBV2U9iSBF8Dpn3tTxrNBkKuHsa630w7Ziv1ZZuLajMtZzNWSeneDKcuimRex0H71S0FAc/X3HBky+v7xyrkXeCad1QMHQx2B55sAuULefI0GW417h560L2+66XZa5J5KXJx9Nc2/FU/HvaaPWSfdkmoYYbljICF+OaD5oSoyY5BZcZ1CRogcT+VJGI6+Q7KSffrwNQKQ3J7LF7N/AABliYcLnlsaUXVHiS32bmEblFz+UGOHNYyISZPSnkFtP35PmFSF9LT7Xcp+d3hdYZjndfiBfFTHN1vPRdTQ/8PsxHsMPOS1YcDd33MQUOXB30uHg95n6N1fpk5cgjl6/EAX/d9l5ShDDpFk0vHif3DmSVUGmY/+huzLMebfBNlThkGkvK7sBo9HjnG4pluozh886OIhrokHK4Nwz2Z/8EAMm2hT+v8oehsAtvJdl7V++4I2ihKjD4xCa8nSmHvSlcZSJbuAIqaw8n14IFynQnXtLNFOJIcdNtj5UJD8hdHPCdzJ+5DWeNosmpyd2/l8QudLETrQn5vin0Xsm3JKKde13Wl/noRw3hg1vajnO47RQXNxWau+Iithsfhd6koGtxHvDziELJnVSeAzNs++p3m/BWh7wA/ohA5KcT/B/z1fL8kkWkfdqvw3GOEgFyv9CXHzcEPGzTarOtsi94AXeQLOM6HJys/vambfPSFy1UrNpjpXAhoat/yr+IrWiS36WbDu8QxlgGj8XlCX4nkOn7phOQktgDs7QcpqsN/ZhXFPxQBqabb4ZynhfpWBHk7PJ13VVRzZVG/LK5H0KfKNDZ1lDCgtctYvH8dndOtRERDY2E3vcV/9CwOqEyiJG4X8s/b6+HNlMShwWngrcVQZWLQGc30tm/agGn9CtPHZvIqzhmJeMExkkK/Unx6SBROnXDhznE024B1m5cKB7WKe6rwOWPBMPanoI0u+l4CYlyGLErgbe4hDn3Bdhc0t7Cc8Jpc5qRyv+l9Bl+E1rfZH40t5839KDi83wCNxLwKo6vc9blGWFwLwc2gqjfVw9itsPw=" />
+
+
+<script src="/ScriptResource.axd?d=uHIkleVeDJf4xS50Krz-yE3icxvAJAlvxMM1wG3P8x7i5RojQUXz6ErFKLhe7YQj4sKbaHqEkTGVuvOj75jl7leo5bJ0KFSU_VV47qKoS4jmGrz_RMar1xAzHGiHVLorBljn6-CZiiw0DEdjLCNS3tvbN1UygZBKgw5EZXajPEg1&amp;t=1aa034c7" type="text/javascript"></script>
+<script src="SiteConstants.aspx?7" type="text/javascript"></script>
+<script src="Script/CommonTypes.js?7" type="text/javascript"></script>
+<script src="Script/DownloadBasket.js?7" type="text/javascript"></script>
+<script src="Script/MasterComponents.js?7" type="text/javascript"></script>
+<script src="Script/Search.js?7" type="text/javascript"></script>
+<script src="Script/CommonScroll.js?7" type="text/javascript"></script>
+<input type="hidden" name="__VIEWSTATEGENERATOR" id="__VIEWSTATEGENERATOR" value="BBBC20B8" />
+<input type="hidden" name="__EVENTVALIDATION" id="__EVENTVALIDATION" value="m7KnW1Zvg2G2ZOn64BB/qARUDhRj0yVzWFP8+/cn+GrreHlFXPZYykUQL5ZAipftBg+q5+OeQ7fTqysP+N16ErZDBYim8VyHuG+MgLnOByt9IOMTxjcxc1g2kMFWpV7lQyUoNClTgvCU/1EXsEWcPlS3Z+Ae2SRT0lCVkMnLrm5FZAdtot8OYeu06u+/Ohy1tgufMrvPtdTWgcgnQXRTBUCGMaPrPeIVpcabQk4Rxav7yckhJJmmzbto058r4Zi0" />
+   <div id="mainBoxMaster" >
+        <table id="layoutTable" cellpadding="0" cellspacing="0" border="0" style="height:100%" role="presentation">
+            <tr style="height:90%" valign="top">
+                <td>
+                    <div id="mainBox">
+                        <table id="headerBox" cellpadding="0" cellspacing="0" border="0" role="presentation">
+                            <tr>
+                                <td id="headerLinkBox" rowspan="2" role="banner">
+                                    <a class="masterHomeLink" href="home.aspx" onclick="propogateBasketState('home.aspx')"><div id="masterFormTitle" class="masterBodyTitle headerNavLink"><span id="ctl00_textTitleMaster">Microsoft<span class="titleTrademark">&reg;</span>Update Catalog</span></div></a>
+                                    <a href="Faq.aspx" id="faqNavLink" onclick="propogateBasketState('Faq.aspx')" class="headerNavLink"><span id="ctl00_faqResource">FAQ</span></a>|<a href="Support.aspx" id="helpNavLink" onclick="propogateBasketState('Support.aspx')" class="headerNavLink"><span id="ctl00_helpResource">help</span></a>
+                                </td>
+                                <td align="right" valign="bottom" id="rightTopHeaderBox" role="search">
+                                    <table align="right" cellpadding="0" cellspacing="0" border="0" id="searchBox" role="presentation">
+                                        <tr>
+                                            <td id="searchGlowTopBox" colspan="4"><img id="searchGlowPart1" src="Images/bg_SearchGlow_part1.gif" alt="" /><img id="searchGlowPart3" src="Images/bg_SearchGlow_part3.gif" alt="" /></td>
+                                        </tr>
+                                        <tr>
+                                            <td id="searchGlowPart8bBox"><img src="Images/bg_SearchGlow_part8b.gif" id="ctl00_searchGlowPart8b" alt="" /></td>
+                                            <td rowspan="2" id="searchTextboxBox"><input name="ctl00$searchTextBox" type="text" id="ctl00_searchTextBox" aria-labelledby="searchBox" class="searchTextBox" maxlength="100" value="Cumulative Update Windows 11 version 25H2 x64 2026-12" /></td>
+                                            <td rowspan="2" id="searchButtonBox">
+                                                <input id="searchButtonLink" class="transparentButtonWithNoBorder" type="button" value='Search' />
+                                            </td>
+                                            <td id="searchGlowPart4aBox"><img src="Images/bg_SearchGlow_part4a.gif" id="ctl00_searchGlowPart4a" alt="" /></td>
+                                        </tr>
+                                        <tr>
+                                            <td id="searchGlowPart8aBox"><img src="Images/bg_SearchGlow_part8a.gif" id="ctl00_searchGlowPart8a" alt="" /></td>
+                                            <td id="searchGlowPart4bBox"><img src="Images/bg_SearchGlow_part4b.gif" id="ctl00_searchGlowPart4b" alt="" /></td>
+                                        </tr>
+                                        <tr>
+                                            <td id="searchGlowBottomBox" colspan="4"><img id="searchGlowPart7" src="Images/bg_SearchGlow_part7.gif" alt="" /><img id="searchGlowPart5" src="Images/bg_SearchGlow_part5.gif" alt="" /></td>
+                                        </tr>
+                                    </table>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td align="right" valign="bottom" id="rightBottomHeaderBox">
+                                    <table align="right" cellpadding="0" cellspacing="0" border="0" id="headerStatusBox" role="presentation">
+                                        
+                                            <tr style="display: none">
+                                        
+                                            <td id="basketBox"><a id="basketControl" href="javascript:void(0);" class="basketControlInActive">view basket (<span id="headerBasketCount">0</span>)</a></td>
+                                            <td id="basketImage"><a id="basketImageSpan" href="javascript:void(0);" class="basketControlInActive" ><img src="Images/decor_Basket.jpg" border="0" alt="" /></a></td>
+                                        </tr>
+                                    </table>
+                                </td>
+                            </tr>
+                        </table>
+                        <div id="contentBox" role="main">
+                            
+    <script type="text/javascript">
+	function checkOSVersion()
+	{
+	    return true;
+	}
+	function checkValidBrowserOnWin10Plus()
+	{
+	    return true;
+	}
+	function getRedirectURLAfterControlInstallation(currentURL)
+	{
+	    var redirectURL=null;
+	    var location = window.location.href.toLowerCase();
+	    if (location.indexOf(Microsoft.UpdateServices.Catalog.Constants.PageSearch.toLowerCase()) != -1 ||
+	        location.indexOf(Microsoft.UpdateServices.Catalog.Constants.PageScopedView.toLowerCase()) != -1 ||
+	        location.indexOf(Microsoft.UpdateServices.Catalog.Constants.PageScopedViewRedirect.toLowerCase()) != -1 ||
+	        location.indexOf(Microsoft.UpdateServices.Catalog.Constants.PageHome.toLowerCase()) != -1 ||
+	        location.indexOf(Microsoft.UpdateServices.Catalog.Constants.PageViewBasket.toLowerCase()) != -1 ||
+	        location.indexOf(Microsoft.UpdateServices.Catalog.Constants.PageDownloadInformation.toLowerCase()) != -1)
+	    {
+	         redirectURL = Microsoft.UpdateServices.Catalog.Constants.PageInstall;
+	         if (location.indexOf(Microsoft.UpdateServices.Catalog.Constants.PageViewBasket.toLowerCase())==-1 &&
+	             location.indexOf(Microsoft.UpdateServices.Catalog.Constants.PageDownloadInformation.toLowerCase())== -1) {
+	             if (window.location.search) {
+	                  redirectURL +=  window.location.search;
+	                  redirectURL += '&' + Microsoft.UpdateServices.Catalog.Constants.QueryStringReferringPage + '=' + 'Search.aspx';
+	             } else {
+	                  redirectURL+= '?' + Microsoft.UpdateServices.Catalog.Constants.QueryStringReferringPage + '=' + 'Search.aspx';
+	             }
+	         }
+	    } else {
+	         redirectURL = Microsoft.UpdateServices.Catalog.Constants.PageThanks +'?id='+Microsoft.UpdateServices.Catalog.Constants.ThanksControlNotInstalled;
+	    }
+	    return(redirectURL);
+	}
+	function checkActiveX()
+	{
+	    var activeXEnabled=true;
+	    try
+	    {
+	        var xmlDOM = new ActiveXObject('Msxml2.XMLHTTP');
+	    }
+	    catch(e)
+	    {
+	        activeXEnabled=false;
+	    }
+	    return activeXEnabled;
+	}
+	function checkCPU()
+	{
+	    var validCPU=false;
+	    var cpuClass = navigator.cpuClass.toLowerCase();
+	    if(Microsoft.UpdateServices.Catalog.Constants.x86 == cpuClass || Microsoft.UpdateServices.Catalog.Constants.x64 ==cpuClass)
+	    {
+	        validCPU=true;
+	    }
+	    return validCPU;
+	}
+	function checkControlInstalled()
+	{
+	    return true;
+	}
+	function checkUserDataAccess()
+	{
+	    var checkPassed=true;
+	    try
+	    {
+	        var storageElement = document.createElement("input");
+	        storageElement.type = "hidden";
+	        storageElement.style.behavior = "url(#default#userData)";
+	        storageElement.setAttribute('name','1');
+	        document.body.appendChild(storageElement);
+	        storageElement.save('StorageKey');
+	    }
+	    catch(e)
+	    {
+	        checkPassed=false;
+	    }
+	    return checkPassed;
+	}
+	function detectRedirectionCycle()
+	{
+	    var redirectionCycle=true;
+	    if(window.location.href.indexOf('Thanks.aspx') == -1)
+	    {
+	        redirectionCycle=false;
+	    }
+	    return(redirectionCycle);
+	}
+	function makePageVisible(){
+	   var elt = document.getElementById("outerDivID");
+	   if (elt)
+	   {
+	       elt.style.display = "block";
+	   }
+	   var bodyElt=document.getElementsByTagName("body")[0];
+	   if(bodyElt)
+	   {
+	       bodyElt.className="mainBody";
+	   }
+	}
+	function clientPrereqChecks()
+	{
+	    var osVersionCheckPassed=false;
+	    var validBrowserOnWin10PlusCheckPassed=false;
+	    var cpuCheckPassed=false;
+	    var userDataCheckPassed=false;
+	    var activeXCheckPassed=false;
+	    var controlInstalledCheckPassed=false;
+	    osVersionCheckPassed=checkOSVersion();
+	    if(osVersionCheckPassed) {
+	        validBrowserOnWin10PlusCheckPassed=checkValidBrowserOnWin10Plus();
+	    }
+	    if(validBrowserOnWin10PlusCheckPassed)
+	    {
+	        cpuCheckPassed=checkCPU();
+	    }
+	    if(cpuCheckPassed)
+	    {
+	        userDataCheckPassed=checkUserDataAccess();
+	    }
+	    if(userDataCheckPassed)
+	    {
+	        activeXCheckPassed=checkActiveX();
+	    }
+	    if(activeXCheckPassed)
+	    {
+	        controlInstalledCheckPassed=checkControlInstalled();
+	    }
+	    var checksPassed=osVersionCheckPassed && validBrowserOnWin10PlusCheckPassed && userDataCheckPassed && cpuCheckPassed && controlInstalledCheckPassed && activeXCheckPassed;
+	    var canRedirect=!checksPassed && !detectRedirectionCycle();
+	if(canRedirect)
+	{
+	    if(!osVersionCheckPassed)
+	    {
+	         window.location.href = 'Thanks.aspx' + '?id=' + Microsoft.UpdateServices.Catalog.Constants.ThanksUnsupportedOs;
+	    }
+	    else if(!validBrowserOnWin10PlusCheckPassed)
+	    {
+	         window.location.href = 'Thanks.aspx' + '?id=' + Microsoft.UpdateServices.Catalog.Constants.ThanksUnsupportedBrowser;
+	    }
+	    else if(!cpuCheckPassed)
+	    {
+	         window.location.href = 'Thanks.aspx' + '?id=' + Microsoft.UpdateServices.Catalog.Constants.ThanksUnsupportedCPU;
+	    }
+	    else if(!userDataCheckPassed)
+	    {
+	        window.location.href = 'Thanks.aspx' + '?id=' + Microsoft.UpdateServices.Catalog.Constants.ThanksUserDataDisabled;
+	    }
+	    else if(!activeXCheckPassed)
+	    {
+	          window.location.href = 'Thanks.aspx' + '?id=' + Microsoft.UpdateServices.Catalog.Constants.ThanksNoActiveX;
+	    }
+	    else if(!controlInstalledCheckPassed)
+	    {
+	          window.location.href = getRedirectURLAfterControlInstallation(window.location.href);
+	    }
+	}
+	else
+	{
+	    makePageVisible();
+	}
+	return checksPassed;
+	}
+
+</script>
+    
+
+    <link rel="stylesheet" type="text/css" href="Style/Search.css" />
+    <link rel="stylesheet" type="text/css" href="Style/CommonStyle.css" />
+
+    <script type="text/javascript" language="javascript">
+        var internetExplorer = false;
+        var searchComponent;
+
+        ///<summary>
+        ///     This function is called automatically by ASP.NET AJAX framework when the page finishes loading
+        ///</summary>
+        function pageLoad() {
+            var clientChecksPassed = false;
+            if (internetExplorer) {
+                clientChecksPassed = clientPrereqChecks();
+            } else {
+                makePageVisible();
+                clientChecksPassed = true;
+            }
+
+            if (clientChecksPassed == false) {
+                return;
+            }
+
+            if (internetExplorer) {
+                var clientValidator = new Microsoft.UpdateServices.Catalog.UI.ClientValidator($get('MuCatWebCtl'));
+                if ($get('MuCatWebCtl').object != null) {
+                    if (!clientValidator.checkWsusAPI($get('sku').value))
+                        return;
+                }
+            }
+
+            // Get the MasterPageContext object
+            var masterPageContext = createMasterPageComponents(true);
+            if (masterPageContext == null) {
+                return;
+            }
+
+            var updateDiv = $get('tableContainer');
+                        
+            // Attach onclick events to all the buttons in the data grid.
+            // The event handler for add all/remove all is different from the 
+            // remaining buttons.
+            var inputElments = updateDiv.getElementsByTagName("input"); 
+            var addRemoveButtons = new Array();
+            var sizeElements = new Array();
+            var elemtCount = 0;
+
+            for (i = 0; i < inputElments.length; i++) {
+                if (inputElments[i].id == "allButton" || inputElments[i].type != "button") {
+                    continue;
+                }
+
+                addRemoveButtons.push(inputElments[i]);
+                sizeElements[elemtCount] = new Object();
+                sizeElements[elemtCount].pageElement = $get(inputElments[i].id + "_Size");
+                sizeElements[elemtCount++].originalSize = $get(inputElments[i].id + "_originalSize").innerText;
+                attachEventToInput(inputElments[i], masterPageContext);
+            }
+            var headerButtons = updateDiv.querySelectorAll("th a");
+
+            for (headerButton of headerButtons) {
+                attachSortEvent(headerButton);
+            }
+            
+            var allButton = null;
+            if (internetExplorer) {
+                allButton = $get('allButton');
+                if (typeof (allButton) != typeof (Microsoft.UpdateServices.Catalog.Constants.UndefinedValue) && allButton != null) {
+                    allButton.attachEvent('onclick', function () { searchComponent.allBasket(); });
+                }
+            }
+
+            $addHandler(window, "focus", function () { searchComponent.initialize(); });
+
+            searchComponent = new Microsoft.UpdateServices.Catalog.UI.Search(updateDiv,
+                addRemoveButtons,
+                allButton,
+                addButtonText.innerText,
+                addAllButtonText.innerText,
+                removeButtonText.innerText,
+                removeAllButtonText.innerText,
+                sizeElements,
+                internetExplorer);
+
+            function updateSortOrderImage() {
+                var updateDiv = $get('tableContainer');
+                if (updateDiv) {
+                    let url = new URL(window.location.href);
+                    let sortCol = url.searchParams.get(SORT_COLUMN);
+                    if (sortCol) {
+                        let sortDir = url.searchParams.get(SORT_DIR) || "";
+                        let headerButtons = updateDiv.querySelectorAll("th a");
+                        if (headerButtons && headerButtons.length > 0) {
+                            let currentSortCol = headerButtons.entries().find(function (item) {
+                                return item[1].dataset.commandname.toLowerCase() === sortCol.toLowerCase();
+                            });
+                            currentSortCol[1].lastElementChild.src = `Images/button_Sort${sortDir.toLowerCase() === "asc" ? "Ascending" : "Descending"}Arrow.gif`;
+                        }
+                    }
+                }
+            }
+            updateSortOrderImage();
+        }
+        
+        ///<summary>
+        ///     Attaches an event handler to an input element
+        ///</summary>
+        function attachEventToInput(inputElement, masterContext) {
+            // If in IE, then the update will be added to the basket, otherwise the download dialog will be opened.
+            if (internetExplorer) {
+                inputElement.attachEvent('onclick', function () {
+                    var sizeElement = $get(inputElement.id + "_size");
+                    var originalSize = $get(inputElement.id + "_originalSize").innerText;
+                    searchComponent.manageBasket(inputElement, inputElement.id, "true", sizeElement, originalSize);
+                });
+            } else {
+                $addHandler(inputElement, "click", function () {
+                    var updates = inputElement.id;
+                    var serializedUpdatesList = Sys.Serialization.JavaScriptSerializer.serialize([new Microsoft.UpdateServices.Catalog.Update(updates)]);
+
+                    masterContext.get_basketForm().updateIDs.value = serializedUpdatesList;
+                    masterContext.get_basketForm().sku.value = Microsoft.UpdateServices.Catalog.Constants.EmptyString;
+
+                    var qs = new Microsoft.UpdateServices.Catalog.QueryString(window.location.search);
+                    var downloadDialog = window.open(Microsoft.UpdateServices.Catalog.Constants.PageDownloadDialog + qs.appendErrorsQS(), Microsoft.UpdateServices.Catalog.Constants.EmptyString, 'height=460,width=640,status=no,toolbar=no,menubar=no,location=no,scrollbars=yes,resizable=1 ');
+                });
+            }
+        }
+        
+        var titleHeaderButton = $get('titleHeaderLink');
+        function changeSortDir(currentDir) {
+            if (currentDir === "asc") {
+                return "desc";
+            }
+            return "asc";
+        }
+
+        const SORT_COLUMN = Microsoft.UpdateServices.Catalog.Constants.QueryStringSortColumn;
+        const SORT_DIR = Microsoft.UpdateServices.Catalog.Constants.QueryStringSortDirection;
+        const PAGE_INDEX = Microsoft.UpdateServices.Catalog.Constants.QueryStringPageIndex;
+        ///<summary>
+        ///Attaches sort event to target column header. Make sure the header has data-columnName attribute.
+        ///</summary>
+        function attachSortEvent(target) {
+            if (target) {
+                $addHandler(target, "click", function (e) {
+                    e.preventDefault();
+                    var url = new URL(window.location.href);
+                    var alreadySorted = url.searchParams.get(SORT_COLUMN);
+                    var currentSortDir = url.searchParams.get(SORT_DIR);
+                    var sortDir = alreadySorted ? changeSortDir(currentSortDir) : "asc";
+                    var sortColumn = target.dataset.commandname;
+                    url.searchParams.set(SORT_COLUMN, sortColumn);
+                    url.searchParams.set(SORT_DIR, sortDir);
+                    location.assign(url.search);
+                    return false;
+                });
+            }
+        }
+
+        function detailsHandler(updateID)
+        {
+            var inputElement = $get(updateID);
+            if(inputElement != null)
+            {
+                var sizeElement = $get(updateID + "_size");
+                var originalSize = $get(updateID + "_originalSize").innerText;
+                searchComponent.manageBasket(inputElement, updateID, "false",sizeElement,originalSize);
+            }
+            setBasketCount();
+        }
+
+        /**
+            * Below function are related to page change events handling
+         */
+        function getTotalPages() {
+            let div = document.getElementById('numberOfUpdates');
+            if (div) {
+                let labels = div.getElementsByTagName('span');
+                if (labels && labels.length > 1) {
+                    let updatesText = labels[1].innerText;
+                    if (updatesText && updatesText.length > 0) {
+                        let spaceLastIndex = updatesText.lastIndexOf(" ");
+                        let pageCountStr = updatesText.substring(spaceLastIndex + 1, updatesText.length - 1);
+                        pageCountStr = pageCountStr || "0";
+                        return parseInt(pageCountStr);
+                    }
+                }
+            }
+            return 0;
+        }
+        
+        let pageCount = getTotalPages();
+
+        function handlePageChange(e) {
+            
+            let target = e.target || e;
+            if (target) {
+                let pageChangeType = target.dataset.commandname;
+                if (pageChangeType) {
+                    pageChangeType = pageChangeType.toLowerCase();
+                    var url = new URL(window.location.href);
+                    var currentPageIndexString = url.searchParams.get(PAGE_INDEX);
+                    var pageIndex = 0;
+                    if (currentPageIndexString && !isNaN(currentPageIndexString)) {
+                        var currentPageIndex = parseInt(currentPageIndexString);
+                        if (currentPageIndex >= 0)
+                            pageIndex = currentPageIndex;
+                    }
+
+                    if (pageCount == 0) {
+                        pageCount = getTotalPages();
+                    }
+
+                    if (pageChangeType === "next" && pageIndex < pageCount) {
+                        pageIndex++;
+                    }
+                    if (pageChangeType === "prev" && pageIndex > 0) {
+                        pageIndex--;
+                    }
+
+                    url.searchParams.set(PAGE_INDEX, pageIndex);
+                    location.assign(url.search);
+                    return false;
+                } else {
+                    throw Error("No data-commandName attribute found for paging button.");
+                }
+            }
+        }
+        function bindPageChangeEvents() {
+            var contentSection = $get('contentSection');
+            var navLinksTd = contentSection.querySelector('table.resultsNavigation td.textAlignRight');
+            var links = navLinksTd.querySelectorAll('a');
+            var pagingButtons = navLinksTd.querySelectorAll('a, input[type="image"]');
+            for (var btn of pagingButtons) {
+                $addHandler(btn, "click", handlePageChange);
+            }
+        }
+
+    </script>
+
+    <div id="contentSection">
+        <div class="textSubHeadingColor textBold" id="searchSubHeading">
+            <table id="ctl00_catalogBody_ResultsHeaderTable" role="presentation">
+	<tr>
+		<td>
+                        
+                        
+                        <span id="ctl00_catalogBody_searchString">"Cumulative Update Windows 11 version 25H2 x64 2026-12"</span>
+                    </td>
+	</tr>
+</table>
+
+        </div>
+        
+        
+        <table id="ctl00_catalogBody_navigationLinks" cellpadding="0" cellspacing="0" border="0" class="resultsNavigation">
+	<tr>
+		<td>
+                    <div id="numberOfUpdates" role="status">
+                        <span id="ctl00_catalogBody_labelUpdates_Separator">Updates:</span>
+                        <span id="ctl00_catalogBody_searchDuration">1 - 5 of 5 (page 1 of 1)</span><br />
+                    </div>
+                </td>
+		<td valign="middle" class="textAlignRight" role="presentation">
+                    <span id="ctl00_catalogBody_prevPage">
+                        <img src="Images/button_PreviousArrow_disabled.gif" id="ctl00_catalogBody_prevImage" alt="" align="middle" />
+                        <span>Previous</span>
+                    </span><span>|</span> <span id="ctl00_catalogBody_nextPage">
+                        <span class="contentTextItemSpacerNoBreakLink">Next</span>
+                        <img src="Images/button_NextArrow_disabled.gif" id="ctl00_catalogBody_nextImage" alt="" align="middle" /></span>
+                </td>
+	</tr>
+</table>
+
+    </div>
+    
+    <div id="tableContainer" class="resultsBackGround">
+        <table class="resultsBorder resultsBackGround" cellspacing="0" cellpadding="0" rules="all" bordercolor="Gray" id="ctl00_catalogBody_updateMatches">
+	<tr class="dataGridFixedHeader1" id="headerRow">
+		<th class="headerText ResultsHeaderTD resultsNOBorder" scope="col" id="header_C0" role="columnheader">
+                        &nbsp;
+                    </th><th class="headerText resultsHeaderpadding ResultsHeaderTD resultsBorderRight" scope="col" id="header_C1" role="columnheader" aria-label="Title Column. Activate to sort column ascending">
+                        <a onclick="return false;" id="ctl00_catalogBody_updateMatches_ctl02_titleHeaderLink" data-commandName="Title" href="javascript:__doPostBack(&#39;ctl00$catalogBody$updateMatches$ctl02$titleHeaderLink&#39;,&#39;&#39;)"><span>Title</span><img id="ctl00_catalogBody_updateMatches_ctl02_TitleSortArrow" class="hideSortArrow sortImagePadding" src="Images/button_SortAscendingArrow.gif" align="right" /></a>
+                    </th><th class="headerText resultsHeaderpadding ResultsHeaderTD resultsBorderRight" scope="col" id="header_C2" role="columnheader" aria-label="Products Column. Activate to sort column ascending">
+                        <a onclick="return false;" id="ctl00_catalogBody_updateMatches_ctl02_productsHeaderLink" data-commandName="Products" href="javascript:__doPostBack(&#39;ctl00$catalogBody$updateMatches$ctl02$productsHeaderLink&#39;,&#39;&#39;)"><span>Products</span><img id="ctl00_catalogBody_updateMatches_ctl02_ProductsSortArrow" class="hideSortArrow sortImagePadding" src="Images/button_SortAscendingArrow.gif" align="middle" /></a>
+                    </th><th class="headerText resultsHeaderpadding ResultsHeaderTD resultsBorderRight" scope="col" id="header_C3" role="columnheader" aria-label="Classification Column. Activate to sort column ascending">
+                        <a onclick="return false;" id="ctl00_catalogBody_updateMatches_ctl02_classificationComputedHeaderLink" data-commandName="ClassificationComputed" href="javascript:__doPostBack(&#39;ctl00$catalogBody$updateMatches$ctl02$classificationComputedHeaderLink&#39;,&#39;&#39;)"><span>Classification</span><img id="ctl00_catalogBody_updateMatches_ctl02_ClassificationComputedSortArrow" class="hideSortArrow sortImagePadding" src="Images/button_SortAscendingArrow.gif" align="right" /></a>
+                    </th><th class="headerText resultsHeaderpadding ResultsHeaderTD resultsBorderRight resultsDateWidth" scope="col" id="header_C4" role="columnheader" aria-label="Last Updated Column. Activate to sort column ascending">
+                        <a onclick="return false;" id="ctl00_catalogBody_updateMatches_ctl02_dateComputedHeaderLink" data-commandName="DateComputed" href="javascript:__doPostBack(&#39;ctl00$catalogBody$updateMatches$ctl02$dateComputedHeaderLink&#39;,&#39;&#39;)"><span>Last Updated</span><img id="ctl00_catalogBody_updateMatches_ctl02_DateComputedSortArrow" class="hideSortArrow sortImagePadding" src="Images/button_SortAscendingArrow.gif" align="right" /></a>
+                    </th><th class="headerText resultsHeaderpadding ResultsHeaderTD resultsBorderRight" scope="col" id="header_C5" role="columnheader" aria-label="Version Column. Activate to sort column ascending">
+                        <a onclick="return false;" id="ctl00_catalogBody_updateMatches_ctl02_driverVerVersionHeaderLink" data-commandName="DriverVerVersion" href="javascript:__doPostBack(&#39;ctl00$catalogBody$updateMatches$ctl02$driverVerVersionHeaderLink&#39;,&#39;&#39;)"><span>Version</span><img id="ctl00_catalogBody_updateMatches_ctl02_DriverVerVersionSortArrow" class="hideSortArrow sortImagePadding" src="Images/button_SortAscendingArrow.gif" align="right" /></a>
+                    </th><th class="headerText resultsHeaderpadding ResultsHeaderTD  resultsBorderRight" scope="col" id="header_C6" role="columnheader" aria-label="Size Column. Activate to sort column ascending">
+                        <a onclick="return false;" id="ctl00_catalogBody_updateMatches_ctl02_sizeInBytesHeaderLink" data-commandName="SizeInBytes" href="javascript:__doPostBack(&#39;ctl00$catalogBody$updateMatches$ctl02$sizeInBytesHeaderLink&#39;,&#39;&#39;)"><span>Size</span><img id="ctl00_catalogBody_updateMatches_ctl02_SizeInBytesSortArrow" class="hideSortArrow sortImagePadding" src="Images/button_SortAscendingArrow.gif" align="right" /></a>
+                    </th><th class="headerText ResultsHeaderTD resultsButtonWidth" scope="col" id="header_C7" role="columnheader" aria-label="Download Column">
+                    <HeaderTemplate>
+                        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+                    </HeaderTemplate>
+                        <span>Download</span>
+                        </th>
+	</tr><tr id="a43a726b-dfc5-4389-b4cb-2c655dda20af_R0">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="a43a726b-dfc5-4389-b4cb-2c655dda20af_C0_R0">
+                    </td><td class="resultsbottomBorder resultspadding" id="a43a726b-dfc5-4389-b4cb-2c655dda20af_C1_R0">
+                        <a id='a43a726b-dfc5-4389-b4cb-2c655dda20af_link' href= "javascript:void(0);" onclick='goToDetails("a43a726b-dfc5-4389-b4cb-2c655dda20af");' class="contentTextItemSpacerNoBreakLink">
+                            2026-12 Cumulative Update for Windows 11, version 25H2 for x64-based Systems (KB5143899) (26200.10253)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="a43a726b-dfc5-4389-b4cb-2c655dda20af_C2_R0">
+                        Windows 11
+                    </td><td class="resultsbottomBorder resultspadding" id="a43a726b-dfc5-4389-b4cb-2c655dda20af_C3_R0">
+                        Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="a43a726b-dfc5-4389-b4cb-2c655dda20af_C4_R0">
+                        12/11/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="a43a726b-dfc5-4389-b4cb-2c655dda20af_C5_R0">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="a43a726b-dfc5-4389-b4cb-2c655dda20af_C6_R0">
+                       <span id="a43a726b-dfc5-4389-b4cb-2c655dda20af_size">5057.4 MB</span> 
+                       <span class="noDisplay" id="a43a726b-dfc5-4389-b4cb-2c655dda20af_originalSize">5303057360</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="a43a726b-dfc5-4389-b4cb-2c655dda20af_C7_R0">
+                        
+                            <input id="a43a726b-dfc5-4389-b4cb-2c655dda20af" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="ed669283-8dbb-414f-87e9-e3e400eb9d48_R1">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="ed669283-8dbb-414f-87e9-e3e400eb9d48_C0_R1">
+                    </td><td class="resultsbottomBorder resultspadding" id="ed669283-8dbb-414f-87e9-e3e400eb9d48_C1_R1">
+                        <a id='ed669283-8dbb-414f-87e9-e3e400eb9d48_link' href= "javascript:void(0);" onclick='goToDetails("ed669283-8dbb-414f-87e9-e3e400eb9d48");' class="contentTextItemSpacerNoBreakLink">
+                            2026-12 Cumulative Update for Windows 11, version 25H2 for x64-based Systems (KB5143579) (26200.10251)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="ed669283-8dbb-414f-87e9-e3e400eb9d48_C2_R1">
+                        Windows 11
+                    </td><td class="resultsbottomBorder resultspadding" id="ed669283-8dbb-414f-87e9-e3e400eb9d48_C3_R1">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="ed669283-8dbb-414f-87e9-e3e400eb9d48_C4_R1">
+                        12/10/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="ed669283-8dbb-414f-87e9-e3e400eb9d48_C5_R1">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="ed669283-8dbb-414f-87e9-e3e400eb9d48_C6_R1">
+                       <span id="ed669283-8dbb-414f-87e9-e3e400eb9d48_size">5092.6 MB</span> 
+                       <span class="noDisplay" id="ed669283-8dbb-414f-87e9-e3e400eb9d48_originalSize">5339966907</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="ed669283-8dbb-414f-87e9-e3e400eb9d48_C7_R1">
+                        
+                            <input id="ed669283-8dbb-414f-87e9-e3e400eb9d48" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="04f502d1-806f-46cf-89ed-66adc4e6adeb_R2">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="04f502d1-806f-46cf-89ed-66adc4e6adeb_C0_R2">
+                    </td><td class="resultsbottomBorder resultspadding" id="04f502d1-806f-46cf-89ed-66adc4e6adeb_C1_R2">
+                        <a id='04f502d1-806f-46cf-89ed-66adc4e6adeb_link' href= "javascript:void(0);" onclick='goToDetails("04f502d1-806f-46cf-89ed-66adc4e6adeb");' class="contentTextItemSpacerNoBreakLink">
+                            2026-12 Cumulative Update for Windows 11, version 25H2 for x64-based Systems (KB5135566) (26200.10248)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="04f502d1-806f-46cf-89ed-66adc4e6adeb_C2_R2">
+                        Windows 11
+                    </td><td class="resultsbottomBorder resultspadding" id="04f502d1-806f-46cf-89ed-66adc4e6adeb_C3_R2">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="04f502d1-806f-46cf-89ed-66adc4e6adeb_C4_R2">
+                        12/8/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="04f502d1-806f-46cf-89ed-66adc4e6adeb_C5_R2">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="04f502d1-806f-46cf-89ed-66adc4e6adeb_C6_R2">
+                       <span id="04f502d1-806f-46cf-89ed-66adc4e6adeb_size">5112.3 MB</span> 
+                       <span class="noDisplay" id="04f502d1-806f-46cf-89ed-66adc4e6adeb_originalSize">5360685387</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="04f502d1-806f-46cf-89ed-66adc4e6adeb_C7_R2">
+                        
+                            <input id="04f502d1-806f-46cf-89ed-66adc4e6adeb" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="15d98d23-a0e9-40fb-b661-aab10c5e2255_R3">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="15d98d23-a0e9-40fb-b661-aab10c5e2255_C0_R3">
+                    </td><td class="resultsbottomBorder resultspadding" id="15d98d23-a0e9-40fb-b661-aab10c5e2255_C1_R3">
+                        <a id='15d98d23-a0e9-40fb-b661-aab10c5e2255_link' href= "javascript:void(0);" onclick='goToDetails("15d98d23-a0e9-40fb-b661-aab10c5e2255");' class="contentTextItemSpacerNoBreakLink">
+                            2026-12 Cumulative Update for .NET Framework 3.5 and 4.8.1 for Windows 11, version 25H2 for x64 (KB5137282)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="15d98d23-a0e9-40fb-b661-aab10c5e2255_C2_R3">
+                        Windows 11
+                    </td><td class="resultsbottomBorder resultspadding" id="15d98d23-a0e9-40fb-b661-aab10c5e2255_C3_R3">
+                        Security Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="15d98d23-a0e9-40fb-b661-aab10c5e2255_C4_R3">
+                        12/8/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="15d98d23-a0e9-40fb-b661-aab10c5e2255_C5_R3">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="15d98d23-a0e9-40fb-b661-aab10c5e2255_C6_R3">
+                       <span id="15d98d23-a0e9-40fb-b661-aab10c5e2255_size">92.6 MB</span> 
+                       <span class="noDisplay" id="15d98d23-a0e9-40fb-b661-aab10c5e2255_originalSize">97073543</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="15d98d23-a0e9-40fb-b661-aab10c5e2255_C7_R3">
+                        
+                            <input id="15d98d23-a0e9-40fb-b661-aab10c5e2255" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr><tr id="b4d990cd-5815-4178-a58b-9a12206640d7_R4">
+		<td class="resultsbottomBorder resultspadding resultsIconWidth " id="b4d990cd-5815-4178-a58b-9a12206640d7_C0_R4">
+                    </td><td class="resultsbottomBorder resultspadding" id="b4d990cd-5815-4178-a58b-9a12206640d7_C1_R4">
+                        <a id='b4d990cd-5815-4178-a58b-9a12206640d7_link' href= "javascript:void(0);" onclick='goToDetails("b4d990cd-5815-4178-a58b-9a12206640d7");' class="contentTextItemSpacerNoBreakLink">
+                            2026-12 Safe OS Dynamic Update for Windows 11, version 25H2 for x64-based Systems (KB5135568)
+                        </a>
+                    </td><td class="resultsbottomBorder resultspadding" id="b4d990cd-5815-4178-a58b-9a12206640d7_C2_R4">
+                        Windows Safe OS Dynamic Update, Windows 10 and later Dynamic Update
+                    </td><td class="resultsbottomBorder resultspadding" id="b4d990cd-5815-4178-a58b-9a12206640d7_C3_R4">
+                        Critical Updates
+                    </td><td class="resultsbottomBorder resultspadding " id="b4d990cd-5815-4178-a58b-9a12206640d7_C4_R4">
+                        12/8/2026
+                    </td><td class="resultsbottomBorder resultspadding" id="b4d990cd-5815-4178-a58b-9a12206640d7_C5_R4">
+                        n/a
+                    </td><td class="resultsbottomBorder resultspadding resultsSizeWidth" id="b4d990cd-5815-4178-a58b-9a12206640d7_C6_R4">
+                       <span id="b4d990cd-5815-4178-a58b-9a12206640d7_size">204.0 MB</span> 
+                       <span class="noDisplay" id="b4d990cd-5815-4178-a58b-9a12206640d7_originalSize">213942192</span>
+                    </td><td class="resultsbottomBorder resultsButtonWidth" id="b4d990cd-5815-4178-a58b-9a12206640d7_C7_R4">
+                        
+                            <input id="b4d990cd-5815-4178-a58b-9a12206640d7" class="flatBlueButtonDownload focus-only" type="button" value='Download' />
+                        </td>
+	</tr>
+</table>
+    </div>
+    <div id="detailsPopup" class="poupInfoDiv">
+        <table cellpadding="0" cellspacing="0" border="0">
+            <tr>
+                <td valign="top">
+                    <img src="Images/decor_BigInformation.gif" />
+                </td>
+                <td class="poupInfoText">
+                    <span id="ctl00_catalogBody_textDetailsPopupBlocked">If you have a pop-up blocker enabled, the Update Details window might not open. To open the Update Details window, configure your pop-blocker to allow pop-ups for this Web site.</span>
+                </td>
+            </tr>
+            <tr>
+                <td colspan="2" valign="bottom" class="textAlignRight">
+                    <input type="button" onclick="detailsPopup.style.display='none';" class="flatBlueButton cancelButton "
+                        id="closeButton" value='Close' />
+                </td>
+            </tr>
+        </table>
+    </div>
+
+    <span id="addButtonText" class="notVisible">Add</span>
+    <span id="addAllButtonText" class="notVisible">Add All</span>
+    <span id="removeButtonText" class="notVisible">Remove</span>
+    <span id="removeAllButtonText" class="notVisible">Remove All</span>
+
+                        </div>
+                    </div>
+                </td>
+            </tr>
+            <tr>
+                <td id="minWidthCell">
+                    <img src="Images/spacer.gif" alt="" class="browserWidthSpacer" />
+                </td>
+            </tr>
+            <tr> 
+                <td>           
+                    <div id="footerBox" role="contentinfo">
+                        <div id="innerFooterBox">
+                            <span id="copyrightText">&copy;
+                                2026
+                                <span id="ctl00_textCopyrightFooter">Microsoft Corporation. All Rights Reserved.</span><span class="footerDivider">|</span><a href="https://go.microsoft.com/fwlink/?LinkId=521839" id="privacyLinkBox" class="footerLink" ><span id="ctl00_privacyResource">privacy</span></a><span class="footerDivider">|</span><a href="https://go.microsoft.com/fwlink/?linkid=2259814" id="He" class="footerLink" target="health"><span id="ctl00_ConsumerHealthPrivacyResource">Consumer Health Privacy</span> </a><span class="footerDivider">|</span><a href="https://go.microsoft.com/fwlink/?linkid=9482" id="legalLinkBox" class="footerLink" target="legal"><span id="ctl00_legalResource">terms of use</span></a><span class="footerDivider">|</span><a href="Support.aspx" id="supportLinkBox" onclick="propogateBasketState('Support.aspx')" class="footerLink"><span id="ctl00_supportResource">help</span></a>
+                                <span class="footerDivider">|</span><a href="https://www.microsoft.com/fr-fr/accessibility/accessibility-statement" id="supportLinkBoxFrench" 
+                                    class="footerLink"><span id="ctl00_Resource1">Accessibilité</span>
+                                </a>
+                        </div>
+                    </div>
+                </td>
+            </tr>
+        </table>
+        </div>
+        <input type="hidden" id="updateIDs" name="updateIDs" />
+        <input type="hidden" id="contentImport" name="contentImport" value=""/>
+        <input type="hidden" id="sku" name="sku" value="" />
+        <input type="hidden" id="serverName" name="serverName" value=""/>
+        <input type="hidden" id="ssl" name="ssl" value=""/>
+        <input type="hidden" id="portNumber" name="portNumber" value=""/>
+        <input type="hidden" id="version" name="version" value=""/>
+        <input type="hidden" id="protocol" name="protocol" value=""/>                         
+        </form>
+    </div>
+</body>
+</html>

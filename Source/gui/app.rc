@@ -1,0 +1,28 @@
+#include <windows.h>
+#include "resource.h"
+#include "version.h"
+
+IDI_APP ICON "app.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION FORGE_VERSION
+PRODUCTVERSION FORGE_VERSION
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "WinSxSForge"
+            VALUE "FileVersion", FORGE_VERSION_TEXT
+            VALUE "ProductName", "WinSxSForge"
+            VALUE "ProductVersion", FORGE_VERSION_TEXT
+            VALUE "OriginalFilename", "WinSxSForge.exe"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

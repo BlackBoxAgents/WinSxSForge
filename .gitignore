@@ -1,0 +1,6 @@
+build/
+dist/
+Tools/
+Source/third_party/
+.superpowers/
+release/

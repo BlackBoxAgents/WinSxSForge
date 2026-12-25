@@ -1,0 +1,136 @@
+#pragma once
+#define IDI_APP 1
+
+// The window: the menu at the left, the bar above the page, and the line at the bottom
+#define IDC_MENU 1000
+#define IDC_TITLE 1001
+#define IDC_NAV_HOME 1002
+#define IDC_NAV_INTEGRATE 1003
+#define IDC_NAV_UPDATES 1004
+#define IDC_NAV_FINISH 1005
+#define IDC_NAV_APPLY 1006
+#define IDC_NAV_COPY 1007
+#define IDC_SLIM 1008
+#define IDC_STATUS 1009
+#define IDC_EDITION 1010
+#define IDC_LOAD 1020
+#define IDC_RENAME 1021
+#define IDC_WHERE 1022
+#define IDC_EXPAND 1023
+#define IDC_COLLAPSE 1024
+#define IDC_REFRESH 1025
+#define IDC_FORGET 1026
+#define IDC_DELETE 1027
+#define IDC_UP_WHERE 1030
+#define IDC_UP_OFF 1031
+#define IDC_UP_RESET 1032
+#define IDC_PROCESS 1040
+#define IDC_STOP 1041
+#define IDC_UNLOAD 1042
+#define IDC_COPY_BAR 1043
+#define IDC_COPY_STOP 1044
+
+// Home
+#define IDC_HOME_HINT 1100
+#define IDC_IMAGES_TAB 1101
+#define IDC_ADD_FILE 1102
+#define IDC_ADD_DIR 1103
+#define IDC_FILTER 1104
+#define IDC_TEMPS_TAB 1105
+#define IDC_WORK 1106
+#define IDC_TEMPS 1107
+#define IDC_LIST_TAB 1108
+#define IDC_LIST 1109
+#define IDC_LIST_EMPTY 1110
+
+// Updates
+#define IDC_UP_HINT 1200
+#define IDC_UP_TAB 1201
+#define IDC_UP_FILE 1202
+#define IDC_UP_DIR 1203
+#define IDC_UP_DOWNLOAD 1204
+#define IDC_UPDATES 1205
+#define IDC_UP_EMPTY 1206
+#define IDC_UP_NOTE 1209
+#define IDC_PACKS_TAB 1207
+#define IDC_PACKS 1208
+
+// Apply
+#define IDC_APPLY_HINT 1300
+#define IDC_CREATE_TAB 1301
+#define IDC_NAME_LABEL 1302
+#define IDC_NAME 1303
+#define IDC_PARTS_LABEL 1304
+#define IDC_PART_DISPLAY 1305
+#define IDC_PART_BUILD 1306
+#define IDC_PART_EDITION 1307
+#define IDC_PART_MMYY 1308
+#define IDC_PART_MMDDYY 1309
+#define IDC_SAVE_LABEL 1310
+#define IDC_SAVE 1311
+#define IDC_SAVE_BROWSE 1312
+#define IDC_FILE_LABEL 1313
+#define IDC_FILE 1314
+#define IDC_KEPT_TAB 1315
+#define IDC_KEPT 1316
+#define IDC_RESULT 1317
+#define IDC_REMARKS 1318
+#define IDC_DONE 1319
+#define IDC_TO_COPY 1320
+#define IDC_NOTES_TAB 1321
+#define IDC_NOTE_1 1322
+#define IDC_NOTE_2 1323
+#define IDC_NOTE_3 1324
+#define IDC_NOTE_4 1325
+#define IDC_STEPS_TAB 1326
+#define IDC_STEPS 1327
+#define IDC_NOTE_5 1328
+
+// Copy
+#define IDC_COPY_HINT 1400
+#define IDC_WIM_LABEL 1401
+#define IDC_WIM 1402
+#define IDC_TO_SHARE 1403
+#define IDC_TO_FOLDER 1404
+#define IDC_TO_USB 1405
+#define IDC_TO_LABEL 1406
+#define IDC_TO 1407
+#define IDC_TO_DRIVE 1408
+#define IDC_TO_BROWSE 1409
+#define IDC_COPY 1410
+#define IDC_COPY_STATE 1411
+#define IDC_REPAIR 1412
+#define IDC_DISM 1413
+#define IDC_DISM_HOW 1414
+
+// Settings
+#define IDC_SET_WORK 1500
+#define IDC_SET_WORK_BROWSE 1501
+#define IDC_SET_KEEP 1502
+#define IDC_SET_DOWNLOADS 1503
+#define IDC_SET_DOWNLOADS_BROWSE 1504
+#define IDC_SET_DAYS 1505
+#define IDC_SET_PROXY 1507
+#define IDC_SET_DEBUG 1508
+#define IDC_SET_PROBLEM 1509
+#define IDC_SET_LABELS 1510
+
+// Download
+#define IDC_DL_DEFAULT 1600
+#define IDC_DL_ALL 1601
+#define IDC_DL_NONE 1602
+#define IDC_DL_VERIFY 1603
+#define IDC_DL_EXPLORE 1604
+#define IDC_DL_TWICE 1605
+#define IDC_DL_OLD 1606
+#define IDC_DL_REFRESH 1607
+#define IDC_DL_MONTHS 1608
+#define IDC_DL_SHOW 1609
+#define IDC_DL_FIND 1610
+#define IDC_DL_COUNT 1611
+#define IDC_DL_LIST 1612
+#define IDC_DL_STATE 1613
+#define IDC_DL_NOTE 1614
+#define IDC_DL_SUM 1615
+#define IDC_DL_ENQUEUE 1616
+#define IDC_DL_GET 1617

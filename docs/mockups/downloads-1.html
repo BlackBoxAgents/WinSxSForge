@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>WinSxSForge downloads mockup</title>
+<meta name="claude:search" content="Clickable mockup of the download window of the WinSxSForge desktop program: a dark list of Windows cumulative updates with month and state filters, a search box, progress bars in the rows, and Verify, Download and Enqueue buttons. Nothing is really downloaded.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark;--back:#1c1c1c;--card:#2b2b2b;--hot:#3a3a3a;--line:#3d3d3d;--ink:#f3f3f3;--mute:#a8a8a8;--acc:#4cb4f0;--go:#35b58c;--bad:#ef5b67}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#101418;color:var(--ink);font:15px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;padding:12px}
+button,input,select{font:inherit;color:inherit}
+button{background:none;border:0;border-radius:6px;padding:8px 11px;cursor:pointer;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+button:hover:not(:disabled){background:var(--hot)}button:disabled{color:#707070;cursor:default}button:disabled svg{opacity:.35;filter:grayscale(1)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+select,input[type=search]{background:#1f1f1f;border:1px solid var(--line);border-radius:6px;padding:7px 10px}
+input[type=checkbox]{width:17px;height:17px;accent-color:var(--acc);vertical-align:-3px;margin:0 9px 0 0}
+svg{flex:none}
+.win{max-width:1240px;margin:auto;background:var(--back);border:1px solid #3b7ea3;border-radius:10px;overflow:hidden}
+header{display:flex;align-items:center;justify-content:space-between;padding:6px 8px 6px 16px;background:#1a1a1a}header span{font-weight:600}
+.bar{display:flex;flex-wrap:wrap;gap:2px;padding:9px 12px;background:#242424;align-items:center}.bar i{width:1px;height:26px;background:var(--line);margin:0 6px}
+.in{padding:12px 16px 16px}.hint{text-align:center;color:var(--mute);margin:0 0 10px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chip{border:1px solid var(--line);border-radius:6px;padding:4px 11px;color:var(--mute)}
+.box{background:var(--card);border-radius:8px;margin:12px 0}.find{padding:10px 12px;border-bottom:1px solid #353535}.find input{flex:1 1 200px;max-width:340px}
+.scroll{overflow:auto;height:min(52vh,480px)}table{width:100%;border-collapse:collapse}
+th{position:sticky;top:0;background:var(--card);font-weight:400;color:var(--mute);text-align:left;z-index:1}td,th{padding:6px 8px;white-space:nowrap}.n{text-align:right}.c{text-align:center}
+tr.u:hover td{background:#323232}.g td{color:var(--mute);padding-top:12px}.u td:first-child{padding-left:32px}.m{color:var(--mute)}
+.dot{width:18px;height:18px;border-radius:50%;display:inline-grid;place-items:center;font-size:12px;font-weight:700;background:#5a5a5a;color:#fff;vertical-align:-3px}.dot.q{background:#2b8fe0}.dot.ok{background:#23845f}.dot.bad{background:#c9404d}
+.p{position:relative;height:28px;width:225px;background:#141414;border:1px solid #3b7ea3;border-radius:5px;overflow:hidden}
+.p span{position:absolute;inset:0;display:flex;justify-content:space-between;padding:2px 10px;width:223px}.p div{position:absolute;inset:0 auto 0 0;overflow:hidden;background:#6cc4f5}.p div span{color:#06222f}
+.file{width:225px;overflow:hidden;text-overflow:ellipsis}
+.pend{display:flex;gap:8px 18px;flex-wrap:wrap;padding:11px 14px}
+.pri{background:#0a78c8}.pri:hover:not(:disabled){background:#1788da}.pri:disabled{background:#333}.sec{background:#363636}
+.foot{justify-content:space-between}.say{color:var(--mute);min-height:24px;margin:10px 4px 0}
+.spin{width:16px;height:16px;border:2px solid #444;border-top-color:var(--acc);border-radius:50%;animation:s 1s linear infinite}@keyframes s{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+.note{max-width:1240px;margin:12px auto 0;color:#b9c4cc;font-size:14px}
+</style></head><body>
+<div class="win">
+<header><span>Download updates</span><button data-a="close" aria-label="Close">✕</button></header>
+<div class="bar" id="bar"></div>
+<div class="in"><p class="hint">Download updates for the loaded Windows version, then add them to the build.</p>
+<div class="row"><span class="chip">Windows 11 25H2 Pro</span><span class="chip">26200.8037</span><span class="chip">x64</span><span class="row" id="busy"></span></div>
+<div class="box"><div class="row find"><select id="mo" aria-label="Months"><option value="3">Last 3 months</option><option value="6" selected>Last 6 months</option><option value="12">Last 12 months</option><option value="999">All months</option></select>
+<select id="st" aria-label="State"><option>All</option><option selected>Not installed</option><option>Downloaded</option></select><input type="search" id="q" placeholder="KB number or name" aria-label="Search"><span class="m" id="cnt"></span></div>
+<div class="scroll"><table><thead><tr><th>Update</th><th>Article</th><th>Date</th><th>Version</th><th class="c">Installed</th><th class="c">File</th><th>Downloads folder</th><th class="n">Size (MB)</th></tr></thead><tbody id="tb"></tbody></table></div></div>
+<div class="box pend" id="pend"></div>
+<div class="row foot"><span class="m">D:\WinSxSForge\Downloads</span><span class="row" id="acts"></span></div>
+<p class="say" id="say" role="status"></p></div></div>
+<p class="note">Mockup. The updates, dates and sizes are the real ones from the Microsoft Update Catalog on 23 December 2026. Which ones are installed or downloaded is made up, and nothing is really downloaded.</p>
+<script>{
+const D=[["KB5143899","2026-12-11",10253,5057.4,0,"OS"],["KB5143579","2026-12-10",10251,5092.6,0,"OS"],["KB5135566","2026-12-08",10248,5112.3,0,"OS"],["KB5137282","2026-12-08",0,92.6,0,"NET"],["KB5132057","2026-11-19",10075,5044.1,1,"OS"],["KB5137003","2026-11-19",0,92.4,1,"NET"],["KB5132061","2026-11-10",9974,5020.7,0,"OS"],["KB5127936","2026-10-28",9818,5180.8,1,"OS"],["KB5134133","2026-10-26",9725,5162.1,0,"OS"],["KB5127648","2026-10-13",9711,5062.9,0,"OS"],["KB5127690","2026-10-13",0,92.3,0,"NET"],["KB5124010","2026-09-29",9550,4981.5,1,"OS"],["KB5129195","2026-09-29",9457,4933.5,0,"OS"],["KB5126052","2026-09-29",0,92.3,0,"NET"],["KB5124008","2026-09-08",9445,4934.9,0,"OS"],["KB5120998","2026-08-27",9278,4960.7,1,"OS"],["KB5122385","2026-08-27",0,92.3,1,"NET"],["KB5121003","2026-08-11",9168,5376.4,0,"OS"],["KB5120708","2026-08-11",0,92.3,0,"NET"],["KB5101684","2026-07-28",8973,5370.2,1,"OS"],["KB5121767","2026-07-18",8894,5477.8,0,"OS"],["KB5101650","2026-07-14",8875,5479.4,0,"OS"],["KB5100998","2026-07-14",0,92.2,0,"NET"],["KB5095093","2026-06-23",8737,5423.6,1,"OS"],["KB5094126","2026-06-09",8655,5383.7,0,"OS"],["KB5089573","2026-05-26",8524,5388.6,1,"OS"],["KB5092427","2026-05-26",0,91.8,1,"NET"],["KB5089549","2026-05-12",8457,5232.8,0,"OS"],["KB5087051","2026-05-12",0,91.8,0,"NET"],["KB5083631","2026-04-30",8328,5122.5,1,"OS"],["KB5083769","2026-04-14",8246,5116.0,0,"OS"],["KB5082417","2026-04-14",0,91.9,0,"NET"],["KB5086672","2026-03-31",8117,5104.9,0,"OS"],["KB5079391","2026-03-26",8116,4802.0,1,"OS"],["KB5085516","2026-03-21",8039,4612.1,0,"OS"],["KB5079473","2026-03-10",8037,4523.6,0,"OS"],["KB5077241","2026-02-24",7922,4524.2,1,"OS"],["KB5077181","2026-02-10",7840,4479.7,0,"OS"],["KB5074105","2026-01-29",7705,4434.4,1,"OS"],["KB5078127","2026-01-24",7628,4252.6,0,"OS"],["KB5077744","2026-01-17",7627,4252.3,0,"OS"],["KB5074109","2026-01-13",7623,4270.5,0,"OS"],["KB5072033","2025-12-09",7462,4279.1,0,"OS"],["KB5070311","2025-12-01",7309,4278.0,1,"OS"],["KB5068861","2025-11-11",7171,3912.1,0,"OS"],["KB5067036","2025-10-28",7019,3908.6,1,"OS"],["KB5070773","2025-10-20",6901,3933.5,1,"OS"],["KB5066835","2025-10-14",6899,3933.9,0,"OS"],["KB5065789","2025-09-30",6725,3932.4,1,"OS"],["KB5065426","2025-09-30",6584,3811.1,0,"OS"],["KB5068221","2025-09-22",6588,3811.2,1,"OS"],["KB5064081","2025-08-29",5074,3806.7,1,"OS"],["KB5063878","2025-08-12",4946,3054.9,0,"OS"],["KB5062660","2025-07-22",4770,3054.3,1,"OS"],["KB5064489","2025-07-13",0,2912.7,0,"OS"],["KB5062553","2025-07-08",0,2912.6,0,"OS"],["KB5060829","2025-06-26",0,2904.1,1,"OS"],["KB5063060","2025-06-11",0,3016.0,0,"OS"],["KB5060842","2025-06-10",0,3016.6,0,"OS"],["KB5058499","2025-05-28",0,3063.3,1,"OS"],["KB5061977","2025-05-27",0,4370.0,1,"OS"],["KB5058411","2025-05-13",0,4368.9,0,"OS"],["KB5055627","2025-04-25",0,4367.4,1,"OS"],["KB5059087","2025-04-16",0,1287.3,1,"OS"],["KB5055523","2025-04-08",0,1287.2,0,"OS"],["KB5053656","2025-03-27",0,1282.4,1,"OS"],["KB5053598","2025-03-11",0,1184.6,0,"OS"],["KB5052093","2025-02-25",0,1183.4,1,"OS"],["KB5051987","2025-02-11",0,1128.6,0,"OS"],["KB5050094","2025-01-28",0,1127.0,1,"OS"],["KB5050009","2025-01-14",0,1016.6,0,"OS"],["KB5044384","2024-12-10",0,941.8,1,"OS"],["KB5048667","2024-12-10",0,1018.0,0,"OS"],["KB5046740","2024-12-10",0,981.0,1,"OS"],["KB5046617","2024-11-12",0,946.7,0,"OS"],["KB5044284","2024-10-08",0,836.6,0,"OS"],["KB5043178","2024-09-30",0,750.5,0,"OS"],["KB5043080","2024-09-10",0,509.0,0,"OS"],["KB5041865","2024-08-27",0,486.5,0,"OS"],["KB5041571","2024-08-13",0,382.8,0,"OS"],["KB5040529","2024-07-30",0,375.5,0,"OS"],["KB5040435","2024-07-09",0,302.0,0,"OS"],["KB5039304","2024-06-28",0,279.8,0,"OS"],["KB5039239","2024-06-15",0,248.8,0,"OS"],].map(([kb,date,ubr,mb,pre,k])=>({kb,date,ubr,mb,pre,k,on:false,s:'',pc:-1}));
+const $=i=>document.getElementById(i),BASE=8037,NET=5080000;
+const inst=u=>u.k=='OS'?u.ubr<=BASE:+u.kb.slice(2)<=NET;
+const best=k=>D.find(u=>u.k==k&&!u.pre&&!inst(u));
+const find=kb=>D.find(u=>u.kb==kb);
+find('KB5137282').s='ok';find('KB5132061').s='q';find('KB5127690').s='bad';let dup=2,run=false,timer;
+const ic=(p,c)=>`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.200">${p}</svg>`;
+const I={def:ic('<path d="m3 6 2 2 3-4M3 13l2 2 3-4M3 20l2 2 3-4M12 6h9M12 13h9M12 20h9"/>','#35b58c'),all:ic('<rect x="3" y="3" width="18" height="18" rx="4" fill="#2b8fe0"/><path d="m7 12 4 4 6-8" stroke="#fff"/>','#2b8fe0'),non:ic('<rect x="3" y="3" width="18" height="18" rx="4"/>','#2b8fe0'),ver:ic('<path d="M12 2 4 5v7c0 5 4 8 8 10 4-2 8-5 8-10V5z"/><path d="m8 12 3 3 5-6"/>','#35b58c'),exp:ic('<path d="M3 6h6l2 2h10v11H3z" fill="#f5b431"/>','#f5b431'),dup:ic('<path d="M8 8h12v13H8zM16 8V3H4v13h4"/>','#a9b5ff'),ref:ic('<path d="M20 12a8 8 0 1 1-2.500-5.800M20 3v5h-5"/>','#35b58c'),dn:ic('<path d="M12 3v12m-5-5 5 5 5-5M5 20h14"/>','#fff'),add:ic('<circle cx="12" cy="12" r="9"/><path d="M12 8v8m-4-4h8"/>','#fff')};
+const shown=()=>{const last=D[0].date.slice(0,7).split('-'),n=+$('mo').value,from=new Date(Date.UTC(+last[0],+last[1]-n,1)).toISOString().slice(0,7),q=$('q').value.trim().toLowerCase(),st=$('st').value;
+ return D.filter(u=>(q||u.date.slice(0,7)>=from)&&(st=='All'||(st=='Downloaded'?u.s:!inst(u)))&&(!q||(u.kb+' '+name(u)).toLowerCase().includes(q)))};
+const name=u=>u.date.slice(0,7)+(u.k=='NET'?' .NET Framework 3.5 and 4.8.1':' Cumulative Update')+(u.pre?' (Preview)':'');
+const DOT={'':['','','Not downloaded'],q:['q','?','Downloaded, not verified'],ok:['ok','✓','Downloaded and verified'],bad:['bad','✕','Damaged. Download it again']};
+const row=u=>{const b=best(u.k),old=!inst(u)&&b&&u!=b&&(u.k=='OS'?u.ubr<b.ubr:u.date<b.date),t=DOT[u.s],txt=`<span><b>${u.what=='v'?'Verifying':u.sp+' MB/s'}</b><b>${Math.round(u.pc)}%</b></span>`;
+ return `<tr class="u"><td><label title="${old?'Everything in it is also in '+b.kb:''}"><input type="checkbox" data-kb="${u.kb}" ${u.on?'checked':''} ${run||inst(u)?'disabled':''}><span class="${inst(u)||old?'m':''}">${name(u)}${old?' - covered':''}</span></label></td><td>${u.kb}</td><td class="m">${u.date}</td><td>${u.ubr?'26200.'+u.ubr:''}</td><td class="c">${inst(u)?'<span title="Already in the image">✓</span>':''}</td><td class="c"><span class="dot ${t[0]}" title="${t[2]}">${t[1]}</span></td><td class="m">${u.pc>=0?`<div class="p">${txt}<div style="width:${u.pc}%">${txt}</div></div>`:u.s||u.on?`<div class="file">windows11.0-${u.kb.toLowerCase()}-x64.msu</div>`:''}</td><td class="n">${u.mb.toFixed(1)}</td></tr>`};
+const draw=()=>{const l=shown(),t=D.filter(u=>u.on),dl=t.filter(u=>u.s!='ok'&&u.s!='q'),ok=t.filter(u=>u.s=='ok'),sum=a=>(a.reduce((x,u)=>x+u.mb,0)/1024).toFixed(1)+' GB',B=(a,i,x,off)=>`<button data-a="${a}" ${off?'disabled':''}>${I[i]}${x}</button>`;
+ $('bar').innerHTML=B('def','def','Default',run)+B('all','all','Select all',run)+B('non','non','Select none',run)+'<i></i>'+B('ver','ver','Verify',run||!D.some(u=>u.s))+B('exp','exp','Explore')+B('dup','dup','Delete duplicates'+(dup?` (${dup})`:''),run||!dup)+'<i></i>'+B('ref','ref','Refresh',run);
+ $('tb').innerHTML=[['OS','Windows 11 25H2 - Cumulative updates'],['NET','.NET Framework']].map(([k,h])=>{const r=l.filter(u=>u.k==k);return r.length?`<tr class="g"><td colspan="8">${h}</td></tr>`+r.map(row).join(''):''}).join('')||'<tr><td colspan="8" class="m">No update fits these filters.</td></tr>';
+ $('cnt').textContent=l.length+' of '+D.length+' updates';
+ $('pend').innerHTML=`<span>Checked: ${t.length}</span><span>To download: ${dl.length} (${sum(dl)})</span><span>Ready to add: ${ok.length}</span>`;
+ $('busy').innerHTML=run?'<span class="spin"></span> Downloading from Microsoft':'';
+ $('acts').innerHTML=`<button class="sec" data-a="enq" ${run||!ok.length?'disabled':''}>${I.add}Enqueue${ok.length?' '+ok.length:''}</button><button class="pri" data-a="get" ${run||!dl.length?'disabled':''}>${I.dn}Download${dl.length?' '+dl.length:''}</button><button class="sec" data-a="${run?'stop':'close'}">${run?'Stop':'Close'}</button>`};
+const say=t=>$('say').textContent=t;
+const work=(list,verifyOnly)=>{run=true;const wait=[...list];let live=[];const step=()=>{while(live.length<3&&wait.length){const u=wait.shift();u.pc=0;u.what=verifyOnly?'v':'d';u.sp=(4+Math.random()*9).toFixed(1);live.push(u)}
+ for(const u of [...live]){u.pc+=u.what=='v'?9:u.k=='NET'?6:1.6;if(u.pc>=100){if(u.what=='d'){u.s='q';u.what='v';u.pc=0}else{u.s='ok';u.pc=-1;live=live.filter(x=>x!=u)}}}
+ if(!live.length&&!wait.length){stop();say(verifyOnly?'All checked files are good.':'Downloaded and verified. Press Enqueue to add them to the build.')}draw()};timer=setInterval(step,120);step()};
+const stop=()=>{clearInterval(timer);run=false;for(const u of D)u.pc=-1};
+const A={def(){D.forEach(u=>u.on=u==best(u.k));say('Checked the newest update of each kind. It holds all older ones. Previews stay unchecked.')},all(){shown().forEach(u=>u.on=!inst(u));say('Checked every update that is shown.')},non(){shown().forEach(u=>u.on=false);say('')},
+ ver(){const t=D.filter(u=>u.s&&(u.on||!D.some(x=>x.on&&x.s)));D.forEach(u=>{if(u.s=='bad'&&t.includes(u))t.splice(t.indexOf(u),1)});if(t.length)work(t,true);else say('This file is damaged. Download it again.')},exp(){say('Opens the downloads folder in Explorer.')},dup(){dup=0;say('2 files moved to the Recycle Bin. The same files are still in the folder once.')},ref(){say('Searches the Microsoft Update Catalog again. This takes about 5 seconds.')},
+ get(){say('');work(D.filter(u=>u.on&&u.s!='ok'&&u.s!='q'))},stop(){stop();say('Stopped. The next download goes on from here.')},enq(){const n=D.filter(u=>u.on&&u.s=='ok').length,r=D.filter(u=>u.on&&u.s!='ok').length;say(`Closes this window and adds ${n} to the build.`+(r?` ${r} checked but not ready: not added.`:''))},close(){say('Closes this window. The list is searched again the next time.')}};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled){A[b.dataset.a]();draw()}});
+document.addEventListener('change',e=>{const k=e.target.dataset.kb;if(k)find(k).on=e.target.checked;draw()});$('q').addEventListener('input',draw);
+A.def();say('');draw();
+}</script></body></html>

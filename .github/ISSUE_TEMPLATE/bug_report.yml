@@ -1,0 +1,40 @@
+name: Report a problem
+description: Something went wrong, or a text in the program is not true
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**Do not attach crash dumps (`crash-*.dmp`) here.** They are pieces of the program's memory and can hold names. Look into the report zip before you attach it, and leave dumps out."
+  - type: input
+    id: version
+    attributes:
+      label: Version of WinSxSForge
+      description: Menu at the top left, About
+      placeholder: "0.05"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows build of the PC that runs the program
+      description: Press Win+R and type winver
+      placeholder: "25H2, 26200.10248"
+    validations:
+      required: true
+  - type: input
+    id: image
+    attributes:
+      label: Image and updates
+      description: Version, edition and build of the image, and the KB numbers of the updates
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, what happened, and what did you expect?
+      description: Copy the text of the message, if there was one
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: Menu at the top left, "Make a report...". Look into the zip file, then drag it in here
