@@ -30,11 +30,18 @@ jobs:
         shell: pwsh
         # Without administrator rights, as the program is used: with them Windows lets the tests read folders that are closed
         run: |
-          $out = "$env:RUNNER_TEMP\tests.txt"; $code = "$env:RUNNER_TEMP\code.txt"
-          Set-Content "$env:RUNNER_TEMP\tests.cmd" "@echo off`r`n`"$PWD\build\bin\Release\forge_tests.exe`" > `"$out`" 2>&1`r`necho %errorlevel%> `"$code.tmp`"`r`nren `"$code.tmp`" code.txt"
-          runas /trustlevel:0x20000 "cmd /c $env:RUNNER_TEMP\tests.cmd"
+          # In four parts at the same time, each with a TEMP folder of its own
+          $parts = 1..4 | ForEach-Object {
+              $dir = "$env:RUNNER_TEMP\part$_"; New-Item -ItemType Directory "$dir\temp" | Out-Null
+              Set-Content "$dir\run.cmd" '@echo off', "set TEMP=$dir\temp", "set TMP=$dir\temp", "`"$PWD\build\bin\Release\forge_tests.exe`" $_/4 > $dir\out.txt 2>&1", "echo %errorlevel%> $dir\code.tmp", "ren $dir\code.tmp code.txt"
+              runas /trustlevel:0x20000 "cmd /c $dir\run.cmd" | Out-Null
+              $dir
+          }
           $until = (Get-Date).AddMinutes(20)
-          while (-not (Test-Path $code) -and (Get-Date) -lt $until) { Start-Sleep 2 }
-          if (Test-Path $out) { Get-Content $out }
-          if (-not (Test-Path $code)) { throw 'The unit tests did not start, or did not end within 20 minutes.' }
-          if ((Get-Content $code).Trim() -ne '0') { throw 'Unit tests failed.' }
+          while (($parts | Where-Object { -not (Test-Path "$_\code.txt") }) -and (Get-Date) -lt $until) { Start-Sleep 2 }
+          $bad = foreach ($dir in $parts) {
+              Write-Host "== $dir"
+              if (Test-Path "$dir\out.txt") { Get-Content "$dir\out.txt" | Out-Host }
+              if (-not (Test-Path "$dir\code.txt") -or (Get-Content "$dir\code.txt").Trim() -ne '0') { $dir }
+          }
+          if ($bad) { throw "Unit tests failed, did not start, or did not end within 20 minutes: $bad" }
