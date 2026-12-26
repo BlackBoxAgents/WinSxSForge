@@ -3,6 +3,7 @@
 #include "test.h"
 #include "wim.h"
 #include <windows.h>
+#include <wincrypt.h>
 #include <msdelta.h>
 #include <compressapi.h>
 #include <wimlib.h>
@@ -14,6 +15,18 @@
 
 using Bytes = std::vector<uint8_t>;
 inline Bytes bytes(std::string_view s) { return {s.begin(), s.end()}; }
+
+// As a manifest names a file with this content, with its SHA-256 in Base64
+inline std::string listed(const std::string& name, std::string_view content) {
+    const auto hex = forge::sha256(bytes(content));
+    Bytes raw;
+    for (size_t i = 0; i < hex.size(); i += 2) raw.push_back((uint8_t)std::stoi(hex.substr(i, 2), nullptr, 16));
+    char text[64];
+    DWORD n = sizeof text;
+    if (!CryptBinaryToStringA(raw.data(), (DWORD)raw.size(), CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF, text, &n)) throw std::runtime_error("CryptBinaryToString failed");
+    return "<file name=\"" + name + "\"><hash><dsig:DigestValue>" + text + "</dsig:DigestValue></hash></file>";
+}
+inline std::string listing(const std::string& name, std::string_view content) { return "<assembly>" + listed(name, content) + "</assembly>"; }
 
 // Microsoft's own CreateDeltaB, as the script's test uses it: file type 1, hash 0x8003. With hash 0 a delta does not notice a wrong base
 inline Bytes makeDelta(std::string_view base, std::string_view target, ALG_ID hash = 0x8003) {

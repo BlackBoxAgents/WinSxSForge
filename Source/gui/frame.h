@@ -54,10 +54,11 @@ private:
     void post(Thread, std::function<void(Progress&)> work, std::function<void(std::exception_ptr)> after);
     void dialog(std::function<void()>);                   // now, or after the one that is open
     void tell(const std::wstring& main, const std::wstring& more, bool good = false);
+    void guard(const std::vector<std::wstring>& used, Progress&);             // guardOwn, for the jobs of the light worker
     void question(LPARAM);                                // of the heavy worker
     void stop(Busy);                                      // asks first
     void log(const std::wstring& text) { workers_[Heavy]->log(text); }
-    void openFolder(const std::wstring& path, bool select);
+    void openFolder(const std::wstring& path, bool select, const std::wstring& orElse = L"", std::function<void(const std::wstring&)> failed = {});       // orElse: if path is not there. failed: says why it did not work. Without it a dialog does
     int menu(POINT screen, std::initializer_list<std::pair<int, std::pair<Icon, const wchar_t*>>> entries);                // the command that was chosen; id 0 is a line
 
     // ---- frame_home.cpp ----
@@ -119,6 +120,7 @@ private:
     void showCopy();
     void refreshWims();
     void refreshDrives();
+    void lookAtWim();                                     // what the chosen one is made of
     std::wstring target() const;                          // the folder, as it is typed or chosen
     void copy();
 
@@ -171,11 +173,12 @@ private:
     struct Run { BuildOrder order; std::vector<Step> steps; std::vector<int> states; size_t now = 0; double part = 0, best = 0; std::wstring what; };     // states: 0 waiting, else StepState + 1
     std::optional<Run> run_;                              // the build that runs, or the last one
     std::optional<BuildResult> result_;
+    std::vector<std::wstring> theirs_;                    // what guardOwn warned of: a remark of each build until the program ends
     Busy busy_ = Busy::None;                              // what the heavy worker does
     std::map<std::wstring, std::optional<uint64_t>> free_;                     // by folder
 
     std::vector<WimFile> wims_;
-    std::wstring wim_;                                    // the chosen one
+    std::wstring wim_, made_;                             // the chosen one, and what it is made of
     std::vector<Drive> drives_;
     std::wstring drive_, copied_; Tone copiedTone_ = Tone::Mute;               // copied_: how the last copy ended
 };

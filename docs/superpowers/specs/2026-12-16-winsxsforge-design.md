@@ -205,7 +205,7 @@ Tests never touch `C:\Users\owner\RepairSource\26200\WinSxS`.
 
 - C++ with standard Windows controls, x64, Visual Studio 2026 (installed). One EXE plus `Tools`.
 - Code goes in `Source\`. The existing script stays as it is.
-- Building against libwim needs its header for version 1.14.1, which is not in `Tools`. It comes from wimlib.net; ask the owner before downloading.
+- Building against libwim needs its header for version 1.14.4, which is not in `Tools`. It comes from wimlib.net; ask the owner before downloading.
 - If the program is ever given to others: wimlib is GPLv3 or later, its library libwim for Windows also LGPLv3 or later, and `UpdateCompression.dll` is Microsoft's file and may not be redistributable.
 
 ## Left to the builder

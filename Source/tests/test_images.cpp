@@ -34,11 +34,11 @@ TEST(images_why_not_loadable) {
 
 TEST(images_version_that_the_build_does_not_tell) {      // the images of 23H2 say 22621 in the WIM
     Edition e{1, L"Professional", L"Windows 11 Pro", L"x64", L"en-US", 22621, 2861};
-    CHECK(versionOf(e) == L"22H2" && catalogVersionOf(e) == L"22H2");
+    CHECK(versionOf(e) == L"22H2" && catalogVersionsOf(e) == std::vector<std::wstring>{L"22H2"});
     e.version = L"23H2";
-    CHECK(versionOf(e) == L"23H2" && catalogVersionOf(e) == L"23H2");
+    CHECK(versionOf(e) == L"23H2" && catalogVersionsOf(e) == std::vector<std::wstring>{L"23H2"});
     const Edition ten{1, L"Professional", L"Windows 10 Pro", L"x64", L"en-US", 19041, 508};
-    CHECK(versionOf(ten) == L"2004" && catalogVersionOf(ten) == L"22H2");      // the catalog has one name for all of them
+    CHECK(versionOf(ten) == L"2004" && catalogVersionsOf(ten).size() == 5);       // all of them have the same updates
     CHECK(updatesFolder(e) == L"11.22621.x64" && updatesFolder(ten) == L"10.19041.x64" && updatesFolder({1, L"Core", L"", L"x64", L"", 26300, 5}) == L"11.26100.x64");
 }
 

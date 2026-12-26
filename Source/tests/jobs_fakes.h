@@ -26,7 +26,7 @@ inline const std::wstring& patch() {
     static auto f = [] {
         auto net = utf8(comp(L"net", 300));
         return makeCab(freshDir(L"jobs_patch"), {{"update.mum", "<?xml version=\"1.0\"?><assembly><assemblyIdentity name=\"Package_for_DotNetRollup\" version=\"10.0.9999.1\" processorArchitecture=\"amd64\" language=\"neutral\" />"
-            "<package identifier=\"KB300\" releaseType=\"Update\"></package></assembly>"}, {net + ".manifest", "<assembly><file name=\"net.dll\" /></assembly>"}, {net + "\\net.dll", "net"}});
+            "<package identifier=\"KB300\" releaseType=\"Update\"></package></assembly>"}, {net + ".manifest", listing("net.dll", "net")}, {net + "\\net.dll", "net"}});
     }();
     return f;
 }
@@ -36,7 +36,7 @@ inline const std::wstring& twoParts() {                   // an update of two co
             "<package identifier=\"KB301\" releaseType=\"Update\"></package></assembly>"}};
         for (auto name : {L"net", L"other"}) {
             auto c = utf8(comp(name, 300));
-            files.push_back({c + ".manifest", "<assembly><file name=\"x.dll\" /></assembly>"}), files.push_back({c + "\\x.dll", "x"});
+            files.push_back({c + ".manifest", listing("x.dll", "x")}), files.push_back({c + "\\x.dll", "x"});
         }
         return makeCab(freshDir(L"jobs_two"), files);
     }();

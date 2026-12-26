@@ -122,7 +122,7 @@ void Frame::settings() {
         }
         if (choices_.proxy != old.proxy) setProxy(choices_.proxy);
         if (choices_.work != old.work) folders_.clear(), refreshTemps();
-        if (choices_.downloads != old.downloads) post(Light, [dir = choices_.downloads](Progress&) { requireNotTemporary(dir); }, [this, now = choices_.downloads, before = old.downloads](std::exception_ptr e) {
+        if (choices_.downloads != old.downloads) post(Light, [this, dir = choices_.downloads](Progress& p) { requireNotTemporary(dir); guard({dir}, p); }, [this, now = choices_.downloads, before = old.downloads](std::exception_ptr e) {
             if (!e || wasCancelled(e) || choices_.downloads != now) return;
             choices_.downloads = before;
             saveChoices(choices_);

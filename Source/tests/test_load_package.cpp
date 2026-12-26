@@ -2,6 +2,7 @@
 #include "cleanup.h"
 #include "details.h"
 #include "loader.h"
+#include "signature.h"
 #include "wim.h"
 #include <wimlib.h>
 #include <winioctl.h>
@@ -69,7 +70,10 @@ struct Patch {                                            // a monthly MSU: a WI
 };
 
 static const std::string kEmpty = "<assembly />";
-static std::string listing(const std::string& file) { return "<assembly><file name=\"" + file + "\" /></assembly>"; }
+// The digest written out
+static std::string file(const std::string& name, const std::string& digest) {
+    return "<file name=\"" + name + "\"><hash><dsig:DigestValue>" + digest + "</dsig:DigestValue></hash></file>";
+}
 
 // A repair source that holds ntdll and app 26100.1
 static void fillSource(const std::wstring& root, const std::wstring& family = L"26100") {
@@ -81,7 +85,7 @@ static const Bytes kNewApp = withPrefix(makeDelta("the first app", "the second a
 static Patch small() {
     Patch p;
     p.pieces = {{utf8(comp(L"app", L"26100.3000")) + "\\f\\app.dll", kNewApp}};
-    p.manifests = {{comp(L"app", L"26100.3000"), listing("app.dll")}};
+    p.manifests = {{comp(L"app", L"26100.3000"), listing("app.dll", "the second app")}};
     return p;
 }
 
@@ -117,7 +121,7 @@ TEST(package_load) {
     addPackage(patch, s, p);
     auto app = comp(L"app", L"26100.3000");
     CHECK(text(s.winsxs() + L"\\" + app + L"\\app.dll") == "the second app");
-    CHECK(text(s.winsxs() + L"\\Manifests\\" + app + L".manifest") == listing("app.dll"));
+    CHECK(text(s.winsxs() + L"\\Manifests\\" + app + L".manifest") == listing("app.dll", "the second app"));
     CHECK(s.inventory().size() == 5 && !fs::exists(root + L"\\_staging") && !fs::exists(workFolder()));
     auto rows = s.history().rows();
     CHECK(rows.size() == 1 && rows[0].build == L"26100.3000" && rows[0].edition == L"KB3000" && rows[0].added == 2 && rows[0].skipped == 0 && rows[0].source == patch);
@@ -151,7 +155,7 @@ TEST(package_escape) {                                    // Review Focus 2
     patch.pieces.push_back({"..\\evil.dll", bytes("evil")});
     refused(L"component", patch, "..");
     patch = small();
-    patch.manifests[app] = listing("..\\..\\evil.dll");
+    patch.manifests[app] = "<assembly>" + listed("app.dll", "the second app") + listed("..\\..\\evil.dll", "evil") + "</assembly>";
     refused(L"manifest", patch, "..\\..\\evil.dll");
     patch = small();
     patch.extra = {{L"\\x:" + app + L".manifest", dir + L"\\evil.txt"}};
@@ -194,6 +198,58 @@ TEST(package_list_format) {
     CHECK(untouched(s, before));
 }
 
+TEST(package_without_a_hash) {                            // the manifest has to vouch for each file: else a wrong one would be taken as it is
+    auto dir = freshDir(L"package_without_a_hash"), root = dir + L"\\RS";
+    fillSource(root);
+    Progress p;
+    RepairSource s(root, p);
+    auto before = s.inventory();
+    const auto app = comp(L"app", L"26100.3000");
+    int n = 0;
+    for (std::string list : {std::string("<file name=\"app.dll\" />"), std::string("<file name=\"app.dll\"></file>"), file("app.dll", ""), file("app.dll", "qvTGHdzF6KLavt4PO0gs2a6pQ00="), listed("other.dll", "x"), std::string()}) {
+        auto patch = small();                             // no digest, an empty one, a SHA-1, another file, none at all
+        patch.manifests[app] = "<assembly>" + list + "</assembly>";
+        auto msu = patch.save(dir + L"\\" + std::to_wstring(n));
+        CHECK(has(message([&] { addPackage(msu, s, p); }), "no SHA-256 for app.dll"));
+        auto cab = makeCab(dir + L"\\cab" + std::to_wstring(n++), {{"update.mum", mum("Package_for_DotNetRollup", "10.0.9999.1", "KB4000")}, {utf8(app) + ".manifest", patch.manifests[app]}, {utf8(app) + "\\app.dll", "the second app"}});
+        CHECK(has(message([&] { addPackage(cab, s, p); }), "no SHA-256 for app.dll"));
+        CHECK(untouched(s, before));
+    }
+}
+
+TEST(package_way_back_without_a_hash) {                   // updates of Windows 10 from 2021 have files in r that no manifest names. What is made from them is checked
+    const std::string first = "the first app, the first app, the first app", middle = "the middle app, the middle app, the middle app", newest = "the newest app, the newest app";
+    const auto older = comp(L"app", L"26100.3000"), app = comp(L"app", L"26100.4000");
+    auto cab = [&](const std::wstring& dir, const char* kb, const std::wstring& c, const std::string& list, std::vector<std::pair<std::string, Bytes>> files) {
+        std::vector<std::pair<std::string, std::string>> all{{"update.mum", mum("Package_for_DotNetRollup", std::string("10.0.") + (kb + 2) + ".1", kb)}, {utf8(c) + ".manifest", list}};
+        for (auto& [name, data] : files) all.push_back({utf8(c) + "\\" + name, std::string(data.begin(), data.end())});
+        return makeCab(dir, all);
+    };
+    for (bool good : {true, false}) {
+        auto dir = freshDir(good ? L"package_way_back" : L"package_way_back_bad"), root = dir + L"\\RS";
+        fillSource(root);
+        fs::remove_all(root + L"\\WinSxS\\" + comp(L"app", L"26100.1"));
+        Progress p;
+        std::string log;
+        p.log = [&](const std::wstring& m) { log += utf8(m) + "\n"; };
+        RepairSource s(root, p);
+        const auto before = s.inventory();
+        const auto back = withPrefix(makeDelta(middle, good ? first : "another app, another app"));
+        for (std::string wrong : {"r\\other.dll", "n\\r\\app.dll", "f\\r\\app.dll", "x\\app.dll"}) {                         // of a file that is not listed, stored otherwise, or no way back
+            const auto file = cab(dir + L"\\wrong" + std::to_wstring(wrong.size()) + wide(wrong.substr(0, 1)), "KB3000", older, listing("app.dll", middle), {{"app.dll", bytes(middle)}, {wrong, back}});
+            CHECK(has(message([&] { addPackage(file, s, p); }), "has no SHA-256 for") && untouched(s, before));
+        }
+        log.clear();
+        addPackage(cab(dir + L"\\1", "KB3000", older, listing("app.dll", middle), {{"app.dll", bytes(middle)}, {"r\\app.dll", back}}), s, p);
+        CHECK(has(log, "1 files that lead back") && fs::exists(s.winsxs() + L"\\" + older + L"\\r\\app.dll"));
+        log.clear();
+        addPackage(cab(dir + L"\\2", "KB4000", app, listing("app.dll", newest), {{"f\\app.dll", withPrefix(makeDelta(first, newest))}}), s, p);
+        const auto made = s.winsxs() + L"\\" + app + L"\\app.dll";
+        CHECK(log.find("lead back") == log.npos && fs::exists(made) == good && s.history().rows().back().skipped == (good ? 0u : 1u));
+        if (good) CHECK(text(made) == newest);
+    }
+}
+
 TEST(package_cabs) {
     auto dir = freshDir(L"package_cabs"), root = dir + L"\\RS";
     fillSource(root);
@@ -204,7 +260,7 @@ TEST(package_cabs) {
     auto before = s.inventory();
     auto app = utf8(comp(L"app", L"26100.4000"));
     auto content = [](const std::wstring& file) { auto b = readFile(file); return std::string(b.begin(), b.end()); };
-    auto cab = makeCab(dir + L"\\0", {{"update.mum", mum("Package_for_DotNetRollup", "10.0.9999.1", "KB4000")}, {app + ".manifest", listing("sub\\net.dll")}, {app + "\\sub\\net.dll", "net"}});
+    auto cab = makeCab(dir + L"\\0", {{"update.mum", mum("Package_for_DotNetRollup", "10.0.9999.1", "KB4000")}, {app + ".manifest", listing("sub\\net.dll", "net")}, {app + "\\sub\\net.dll", "net"}});
     for (int i = 1; i < 12; i++) cab = makeCab(dir + L"\\" + std::to_wstring(i), {{"inner.cab", content(cab)}});
     CHECK(has(message([&] { addPackage(cab, s, p); }), "CAB files inside each other"));
     CHECK(untouched(s, before));
@@ -229,8 +285,8 @@ TEST(package_of_windows_10) {
     auto content = [](const std::wstring& file) { auto b = readFile(file); return std::string(b.begin(), b.end()); };
     auto string = [](const Bytes& b) { return std::string(b.begin(), b.end()); };
     auto app = utf8(comp(L"app", L"26100.4000")), other = utf8(comp(L"app", L"26100.4001"));
-    auto one = makeCab(dir + L"\\1", {{app + ".manifest", listing("app.dll")}, {app + "\\n\\app.dll", string(withPrefix(makeDelta("", "new app")))}, {"Some-Package~31bf~amd64~~10.0.1.1.mum", "x"}, {"update.cat", "signed too"}, {"a~31bf3856ad364e35~amd64~de-DE~10.0.1.1.cat", "german"}});
-    auto two = makeCab(dir + L"\\2", {{other + ".manifest", listing("app.dll")}, {other + "\\app.dll", "other app"}, {"a~31bf3856ad364e35~amd64~~10.0.1.1.cat", "signed"}});
+    auto one = makeCab(dir + L"\\1", {{app + ".manifest", listing("app.dll", "new app")}, {app + "\\n\\app.dll", string(withPrefix(makeDelta("", "new app")))}, {"Some-Package~31bf~amd64~~10.0.1.1.mum", "x"}, {"update.cat", "signed too"}, {"a~31bf3856ad364e35~amd64~de-DE~10.0.1.1.cat", "german"}});
+    auto two = makeCab(dir + L"\\2", {{other + ".manifest", listing("app.dll", "other app")}, {other + "\\app.dll", "other app"}, {"a~31bf3856ad364e35~amd64~~10.0.1.1.cat", "signed"}});
     auto update = mum("Package_for_RollupFix", "26100.4000.1.1", "KB4000");
     auto pack = [&](const wchar_t* name, const std::string& list, bool both) {
         std::vector<std::pair<std::string, std::string>> files{{"update.mum", update}, {"cabinet.cablist.ini", list}, {"Cab_1_for_KB4000.cab", content(one)}};
@@ -257,7 +313,7 @@ TEST(package_of_windows_10) {
     CHECK(!fs::exists(workFolder()));
     // A list of contents, and no CAB in it: its files count
     const auto third = utf8(comp(L"app", L"26100.4002"));
-    const auto plain = makeCab(dir + L"\\plain", {{"update.mum", mum("Package_for_RollupFix", "26100.4002.1.1", "KB4002")}, {"toc.xml", "<TOC />"}, {third + ".manifest", listing("app.dll")}, {third + "\\app.dll", "third app"}});
+    const auto plain = makeCab(dir + L"\\plain", {{"update.mum", mum("Package_for_RollupFix", "26100.4002.1.1", "KB4002")}, {"toc.xml", "<TOC />"}, {third + ".manifest", listing("app.dll", "third app")}, {third + "\\app.dll", "third app"}});
     CHECK(message([&] { addPackage(plain, s, p); }) == "(no Error)" && fs::exists(s.winsxs() + L"\\" + wide(third) + L"\\app.dll"));
 }
 
@@ -276,7 +332,7 @@ TEST(package_numbered_cab) {
     auto buildWith = [&](const std::function<void(std::string&)>& edit, bool extra = false) {
         struct { std::string name, stored, type, basis, whole, data; } files[] = {
             {"update.mum", "update.mum", "RAW", "", mum("Package_for_DotNetRollup", "10.0.9999.1", "KB4000"), ""},
-            {app + ".manifest", app + ".manifest", "RAW", "", "<assembly><file name=\"a.dll\" /><file name=\"sub\\b.dll\" /></assembly>", ""},
+            {app + ".manifest", app + ".manifest", "RAW", "", "<assembly>" + listed("a.dll", "file a") + listed("sub\\b.dll", "file b") + "</assembly>", ""},
             {app + "\\a.dll", "0", "PA30", "", "file a", deltaA},
             {app + "\\sub\\b.dll", "1", "PA30", "<Basis file=\"3\"/>", "file b", string(makeDelta("file a", "file b"))},
             {other + ".manifest", other + ".manifest", "RAW", "", kEmpty, ""}};
@@ -325,7 +381,7 @@ TEST(package_numbered_cab) {
     // An index under a name nobody knows
     auto update = mum("Package_for_DotNetRollup", "10.0.9999.1", "KB4000");
     refused(makeCab(dir + L"\\index1", {{"update.mum", update}, {"0", "x"}, {"1", "y"}, {"new.cix.xml", "<Files/>"}}), format);
-    refused(makeCab(dir + L"\\index2", {{"update.mum", update}, {app + ".manifest", listing("a.dll")}, {"0", "x"}, {"new.cix.xml", "<Files/>"}}), format);
+    refused(makeCab(dir + L"\\index2", {{"update.mum", update}, {app + ".manifest", listing("a.dll", "x")}, {"0", "x"}, {"new.cix.xml", "<Files/>"}}), format);
     refused(makeCab(dir + L"\\nomum", {{"_manifest_.cix.xml", "<Files/>"}, {"0", "x"}}), format);
 
     for (std::string name : {"sub\\b.dll", "sub/b.dll"}) {    // a / is a \, as in the names of the CAB itself
@@ -374,8 +430,8 @@ TEST(package_servicing_stack) {
     fillSource(root);
     auto app = comp(L"app", L"26100.3000"), stack = comp(L"stack", L"26100.2999");
     auto patch = small();                                 // app is in both packages: it is loaded once
-    patch.stack = makeCab(dir + L"\\ssu", {{"update.mum", mum("Package_for_ServicingStack_2999", "26100.2999.1.1", "KB2999")}, {utf8(stack) + ".manifest", kEmpty},
-                                           {utf8(stack) + "\\stack.dll", "stack"}, {utf8(app) + ".manifest", listing("app.dll")}, {utf8(app) + "\\app.dll", "the second app"}});
+    patch.stack = makeCab(dir + L"\\ssu", {{"update.mum", mum("Package_for_ServicingStack_2999", "26100.2999.1.1", "KB2999")}, {utf8(stack) + ".manifest", listing("stack.dll", "stack")},
+                                           {utf8(stack) + "\\stack.dll", "stack"}, {utf8(app) + ".manifest", listing("app.dll", "the second app")}, {utf8(app) + "\\app.dll", "the second app"}});
     auto file = patch.save(dir);
     Progress p;
     RepairSource s(root, p);
@@ -391,7 +447,7 @@ TEST(package_cancel) {                                    // Review Focus 3, in 
     fillSource(root);
     auto patch = small().save(dir);
     auto app = utf8(comp(L"app", L"26100.4000"));
-    auto cab = makeCab(dir + L"\\cab", {{"update.mum", mum("Package_for_DotNetRollup", "10.0.9999.1", "KB4000")}, {app + ".manifest", kEmpty}, {app + "\\net.dll", "net"}});
+    auto cab = makeCab(dir + L"\\cab", {{"update.mum", mum("Package_for_DotNetRollup", "10.0.9999.1", "KB4000")}, {app + ".manifest", listing("net.dll", "net")}, {app + "\\net.dll", "net"}});
     Progress p;
     RepairSource s(root, p);
     auto before = s.inventory();
@@ -400,7 +456,7 @@ TEST(package_cancel) {                                    // Review Focus 3, in 
         CHECK_THROWS_AS(addPackage(file, s, p), Cancelled);
         CHECK(p.cancel && untouched(s, before));
     };
-    for (std::wstring phase : {patch, std::wstring(L"Extracting"), std::wstring(L"Reading manifests"), std::wstring(L"Rebuilding files")}) {
+    for (std::wstring phase : {HeldFile(patch).realPath(), std::wstring(L"Extracting"), std::wstring(L"Reading manifests"), std::wstring(L"Rebuilding files")}) {
         p.step = [&, phase](const std::wstring& what, uint64_t, uint64_t) { if (what == phase) p.cancel = true; };
         cancelled(patch);
     }
@@ -454,24 +510,13 @@ TEST(package_no_space) {                                  // temp and source on 
     RepairSource s(root, p);
     auto before = s.inventory();
     putFile(root + L"\\_staging\\Windows\\WinSxS\\left\\over.dll", "left over");
-    uint64_t size = 0;
-    Fault f([&](const std::wstring& at) {                 // after hashing: the patch grows to a size of which each share fits, but not both
-        if (at != L"space") return;
-        size = fs::space(dir).available / 13 * 5;         // 1.2 + 2 times this is 1.23 times the free space
-        HANDLE h = CreateFileW(patch.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
-        DWORD n = 0;
-        LARGE_INTEGER end;
-        end.QuadPart = (LONGLONG)size;
-        bool grown = DeviceIoControl(h, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &n, nullptr) && SetFilePointerEx(h, end, nullptr, FILE_BEGIN) && SetEndOfFile(h);
-        CloseHandle(h);
-        if (!grown) throw std::runtime_error("could not make the patch big");
-    });
+    const uint64_t part = fs::space(dir).available / 13 * 8;                   // each share fits, but not both
     char needed[48];
-    auto m = message([&] { addPackage(patch, s, p); });
-    snprintf(needed, sizeof needed, ": %.1f GB needed", (size / 5 * 6 + size * 2) / 1073741824.0);
-    CHECK(has(m, "There is not enough space on the disk of ") && has(m, needed));
+    snprintf(needed, sizeof needed, ": %.1f GB needed", part * 2 / 1073741824.0);
+    std::string why;
+    Fault f([&](const std::wstring& at) { if (at == L"space") why = message([&] { requireRoom(dir, root, {part, part}); }), throw Error(why); });
+    CHECK(message([&] { addPackage(patch, s, p); }) == why && has(why, "There is not enough space on the disk of ") && has(why, needed));
     CHECK(untouched(s, before));
-    fs::remove(patch);                                    // sparse, but it looks like 100 GB and more
 }
 
 TEST(package_disk_full) {                                 // Review Focus 4
@@ -492,7 +537,7 @@ TEST(package_job_error) {                                 // one bad piece: noth
     auto patch = small();
     patch.pieces.push_back({utf8(comp(L"new", L"26100.3000")) + "\\good.txt", bytes("good")});
     patch.pieces.push_back({utf8(comp(L"new", L"26100.3000")) + "\\n\\bad.dll", bytes("not a delta at all")});
-    patch.manifests[comp(L"new", L"26100.3000")] = kEmpty;
+    patch.manifests[comp(L"new", L"26100.3000")] = "<assembly>" + listed("good.txt", "good") + listed("bad.dll", "bad") + "</assembly>";
     auto file = patch.save(dir);
     Progress p;
     RepairSource s(root, p);
@@ -500,11 +545,6 @@ TEST(package_job_error) {                                 // one bad piece: noth
     auto m = message([&] { addPackage(file, s, p); });
     CHECK(has(m, "1 files are not usable, nothing was copied. First: ") && has(m, "\\bad.dll unknown delta format") && m.find("full") == m.npos);
     CHECK(untouched(s, before));
-}
-
-// As a manifest names a file, with its SHA-256 in Base64
-static std::string file(const std::string& name, const std::string& digest) {
-    return "<file name=\"" + name + "\"><hash><dsig:DigestValue>" + digest + "</dsig:DigestValue></hash></file>";
 }
 
 // Images of today have no original file any more, only a newer one and the delta that turns it back, and some of them packed
@@ -581,7 +621,7 @@ static Patch appUpdate(const std::string& version) {
     Patch p;
     p.version = "26100." + version + ".1.1"; p.kb = "KB" + version;
     p.pieces = {{utf8(app) + "\\f\\app.dll", withPrefix(makeDelta("the first app", "the app of " + version))}};
-    p.manifests = {{app, listing("app.dll")}};
+    p.manifests = {{app, listing("app.dll", "the app of " + version)}};
     return p;
 }
 
@@ -615,8 +655,8 @@ TEST(package_again) {                                     // left out, then a ba
     auto patch = small().save(dir);
     auto older = utf8(comp(L"app", L"26100.2000"));
     auto back = withPrefix(makeDelta("the middle app", "the first app"));
-    auto cab = makeCab(dir + L"\\cab", {{"update.mum", mum("Package_for_DotNetRollup", "10.0.9999.1", "KB4000")}, {older + ".manifest", listing("app.dll")},
-                                       {older + "\\app.dll", "the middle app"}, {older + "\\r\\app.dll", std::string(back.begin(), back.end())}});
+    auto cab = makeCab(dir + L"\\cab", {{"update.mum", mum("Package_for_DotNetRollup", "10.0.9999.1", "KB4000")}, {older + ".manifest", listing("app.dll", "the middle app")},
+                                       {older + "\\app.dll", "the middle app"}});
     Progress p;
     std::string warned;
     p.warn = [&](const std::wstring& m) { warned += utf8(m); };
@@ -627,9 +667,11 @@ TEST(package_again) {                                     // left out, then a ba
     CHECK(rows.size() == 1 && rows[0].added == 0 && rows[0].skipped == 1 && has(warned, "1 components were left out") && !fs::exists(now));
     warned.clear();
     addPackage(cab, s, p);
+    fs::create_directories(s.winsxs() + L"\\" + wide(older) + L"\\r");       // as an image has it. Updates come without
+    writeFile(s.winsxs() + L"\\" + wide(older) + L"\\r\\app.dll", back);
     addPackage(patch, s, p);
     rows = s.history().rows();                            // one row for each file, the update with its new numbers
-    CHECK(rows.size() == 2 && rows[0].edition == L"KB4000" && rows[0].added == 3 && rows[0].skipped == 0);
+    CHECK(rows.size() == 2 && rows[0].edition == L"KB4000" && rows[0].added == 2 && rows[0].skipped == 0);
     CHECK(rows.size() == 2 && rows[1].edition == L"KB3000" && rows[1].added == 2 && rows[1].skipped == 0);
     CHECK(warned.empty() && fs::exists(now + L"\\app.dll") && text(now + L"\\app.dll") == "the second app");
     auto list = s.history().componentsOf(rows.back()).names;
@@ -652,7 +694,9 @@ TEST(package_component_list) {                            // the clean-up later 
     patch.pieces.push_back({utf8(whole) + "\\w.txt", bytes("complete before")});
     for (auto& c : {gone, here, server}) patch.pieces.push_back({utf8(c) + "\\f\\h.dll", f});
     for (auto& c : {fresh, french}) patch.pieces.push_back({utf8(c) + "\\n\\n.dll", withPrefix(makeDelta("", "new"))});
-    for (auto& c : {whole, gone, here, server, fresh, french}) patch.manifests[c] = kEmpty;
+    for (auto& c : {gone, here, server}) patch.manifests[c] = listing("h.dll", "something newer");
+    for (auto& c : {fresh, french}) patch.manifests[c] = listing("n.dll", "new");
+    patch.manifests[whole] = kEmpty;
     auto file = patch.save(dir);
     Progress p;
     std::string log;
@@ -676,7 +720,7 @@ TEST(package_hints) {
         Patch patch;
         patch.version = utf8(family) + ".3000.1.1"; patch.kb = kb;
         patch.pieces = {{utf8(comp(L"app", family + L".3000")) + "\\f\\other.dll", kNewApp}};
-        patch.manifests = {{comp(L"app", family + L".3000"), kEmpty}};
+        patch.manifests = {{comp(L"app", family + L".3000"), listing("other.dll", "the second app")}};
         auto file = patch.save(dir + L"\\" + family + wide(kb) + (image ? image : L""));
         Progress p;
         std::string log;

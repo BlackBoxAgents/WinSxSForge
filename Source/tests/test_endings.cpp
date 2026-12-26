@@ -16,7 +16,7 @@ struct Session {                                          // the image of build 
         for (int n : {4000, 3000}) {
             auto number = std::to_string(n), folder = utf8(comp(L"a", n));
             auto cab = makeCab(freshDir(L"endings_cab"), {{"update.mum", "<?xml version=\"1.0\"?><assembly><assemblyIdentity name=\"Package_for_RollupFix\" version=\"26100." + number + ".1.1\" processorArchitecture=\"amd64\" language=\"neutral\" />"
-                "<package identifier=\"KB500" + number + "\" releaseType=\"Update\"></package></assembly>"}, {folder + ".manifest", "<assembly><file name=\"a.dll\" /></assembly>"}, {folder + "\\a.dll", number}});
+                "<package identifier=\"KB500" + number + "\" releaseType=\"Update\"></package></assembly>"}, {folder + ".manifest", listing("a.dll", number)}, {folder + "\\a.dll", number}});
             auto kb = L"KB500" + std::to_wstring(n), file = L"windows11.0-" + kb + L"-x64.cab";
             patches.push_back(m.downloadDir + L"\\" + file);
             fs::copy_file(cab, patches.back());

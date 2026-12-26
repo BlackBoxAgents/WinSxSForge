@@ -14,7 +14,7 @@ using FileMap = std::unordered_map<std::wstring, uint64_t, NoCaseHash, NoCaseEqu
 struct UnknownFamily : Error { using Error::Error; };      // a source without ntdll, or with two families
 struct MoveResult { uint64_t added = 0, replaced = 0, bytes = 0; };
 
-FileMap filesUnder(const std::wstring& dir);
+FileMap filesUnder(const std::wstring& dir, const Progress* = nullptr);         // Progress: only for Cancel
 void makeDirs(const std::wstring& dir);
 void removeTree(const std::wstring& dir);                // deletes a link inside, not what it points to
 // The same for a big folder: shows progress, and the entry named last goes last. point: fault point after each entry
@@ -37,14 +37,14 @@ public:
     std::wstring staged() const;                           // <root>\_staging\Windows\WinSxS
     uint32_t family() const;                               // expected while empty. Throws UnknownFamily, or Error if it cannot be read
     uint32_t expected = 0;                                 // set it to let only an image of this family into an empty one
-    FileMap inventory() const;                             // script Get-Have
+    FileMap inventory(const Progress* = nullptr) const;    // script Get-Have
     void newStaging(); void dropStaging(Progress* = nullptr);                 // dropStaging: a file in use may stay there, the next newStaging deletes it
     MoveResult moveStaged(const FileMap& files, const FileMap& have);   // script Move-Staged, 84-107
     History& history() { return history_; }
     std::string problem;                                   // why an earlier clean-up or start over could not be finished when this opened; empty if all is well
     bool undone = false;                                   // opening this undid an earlier clean-up
     bool resumed = false;                                  // opening this went on with an earlier clean-up or start over, so it may have changed the source
-    std::function<void()> beforeMove;                      // called by moveStaged before it changes anything. What it throws ends the load
+    std::function<void(const FileMap& have)> beforeMove;   // called by moveStaged, with what is there, before it changes anything. What it throws ends the load
     size_t unlisted = 0;                                   // loads that moved files into WinSxS, and whose row is not in builds.csv
     void requireReady() const;                             // call before any change: throws Error with problem, or while a new source waits in _new
 private:

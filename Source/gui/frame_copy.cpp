@@ -33,6 +33,7 @@ void Frame::makeCopy() {
     p.label(IDC_COPY_HINT, L"Copy the finished WIM to where your PCs can use it.", {Tone::Mute, Font::Text, true, DT_CENTER});
     p.label(IDC_WIM_LABEL, L"WIM", {Tone::Mute, Font::Small});
     p.combo(IDC_WIM, L"WIM");
+    p.label(IDC_WIM_MADE, L"", {Tone::Mute, Font::Text, true});
     p.button(IDC_TO_SHARE, Kind::Tile, Icon::Share, L"Network share");
     p.button(IDC_TO_FOLDER, Kind::Tile, Icon::Folder, L"Folder");
     p.button(IDC_TO_USB, Kind::Tile, Icon::Usb, L"USB drive");
@@ -57,6 +58,11 @@ int Frame::layoutCopy(int w, int) {
     p.put(IDC_WIM_LABEL, x, y, wide, 19);
     p.put(IDC_WIM, x, y + 23, wide, 36);
     y += 71;
+    if (!made_.empty()) {
+        const int made = p.height(IDC_WIM_MADE, wide);
+        p.put(IDC_WIM_MADE, x, y - 6, wide, made);
+        y += made + 8;
+    }
     const int tile = (wide - 20) / 3;
     int at = x;
     for (int id : {IDC_TO_SHARE, IDC_TO_FOLDER, IDC_TO_USB}) p.put(id, at, y, tile, 94), at += tile + 10;
@@ -100,6 +106,7 @@ void Frame::showCopy() {
         texts.push_back(w.path + L"  (" + sizeText(w.bytes) + (day.empty() ? L"" : day == L"Today" ? L", made today" : L", made " + day) + L")");
     }
     fill(p.item(IDC_WIM), texts, chosen);
+    p.text(IDC_WIM_MADE, made_);
     texts.clear();
     int drive = -1;
     for (auto& d : drives_) {
@@ -155,7 +162,15 @@ void Frame::refreshWims() {
         if (e) return;
         wims_ = std::move(*found);
         if (std::ranges::none_of(wims_, [&](auto& w) { return same(w.path, wim_); })) wim_ = wims_.empty() ? L"" : wims_[0].path;
+        lookAtWim();
     });
+}
+
+void Frame::lookAtWim() {
+    made_.clear();
+    if (wim_.empty()) return;
+    auto made = std::make_shared<std::wstring>();
+    post(Light, [made, wim = wim_](Progress& p) { *made = whatIsIn(wim, p); }, [this, made, wim = wim_](std::exception_ptr e) { if (!e && wim == wim_) made_ = *made; });
 }
 
 void Frame::refreshDrives() {

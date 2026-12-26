@@ -15,14 +15,14 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Invoke-WebRequest https://wimlib.net/downloads/wimlib-1.14.1-windows-x86_64-bin.zip -OutFile "$env:RUNNER_TEMP\wimlib.zip"
+          Invoke-WebRequest https://wimlib.net/downloads/wimlib-1.14.4-windows-x86_64-bin.zip -OutFile "$env:RUNNER_TEMP\wimlib.zip"
           Expand-Archive "$env:RUNNER_TEMP\wimlib.zip" "$env:RUNNER_TEMP\wimlib"
           New-Item -ItemType Directory Tools, Source\third_party\wimlib | Out-Null
           Copy-Item "$env:RUNNER_TEMP\wimlib\libwim-15.dll" Tools
           Copy-Item "$env:RUNNER_TEMP\wimlib\devel\wimlib.h" Source\third_party\wimlib
           # The files that the releases are built with
-          if ((Get-FileHash Tools\libwim-15.dll).Hash -ne 'b8f1f4a0a74bf2b009dcfa8854fd9146cd061ad39b78da24abbed5d9396759f0' -or
-              (Get-FileHash Source\third_party\wimlib\wimlib.h).Hash -ne '64350038096b297723e1f6a09451e30e19a8eacbb9913c4c5cbd453f138ebda8') { throw 'wimlib is not the expected one.' }
+          if ((Get-FileHash Tools\libwim-15.dll).Hash -ne '6480b53d4ecd4423af9e100fe15e3d2c3d114eff33fba07977e46c1ab124342e' -or
+              (Get-FileHash Source\third_party\wimlib\wimlib.h).Hash -ne 'f72917a31a956b4b3c158477c7595439b97e3e9c90f2ca21a082699d69446901') { throw 'wimlib is not the expected one.' }
       - name: Build
         shell: pwsh
         run: .\Source\build.ps1

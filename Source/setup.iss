@@ -11,6 +11,8 @@ AppVerName=WinSxSForge {#Version}
 VersionInfoVersion={#GetVersionNumbersString(Program)}
 DefaultDirName={autopf}\WinSxSForge
 DisableDirPage=no
+; An update stays in the folder of the installed program
+UsePreviousAppDir=yes
 DisableProgramGroupPage=yes
 ; For all users in Program Files; the first page also offers "only for me", which needs no administrator
 PrivilegesRequired=admin
@@ -28,6 +30,15 @@ OutputDir=..\release
 OutputBaseFilename=WinSxSForge_Setup
 Compression=lzma2
 SolidCompression=yes
+
+[Code]
+// For all users only Program Files: in a folder that every user can change, anybody could replace the program. An administrator can still give /DIR=
+// If it is installed in another folder already, the page is shown: an update must not stay there without a word
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID = wpSelectDir) and IsAdminInstallMode
+    and (Pos(AddBackslash(Lowercase(ExpandConstant('{autopf}'))), Lowercase(ExpandFileName(WizardDirValue))) = 1);
+end;
 
 [Tasks]
 Name: desktopicon; Description: "Put an icon on the &desktop"

@@ -75,7 +75,7 @@ void Frame::showUpdates() {
     auto& p = updates_;
     const bool building = busy_ == Busy::Build, still = !closing_ && !building;
     p.text(IDC_UP_HINT, building ? L"The WIM is being built from this list. It can be changed again after that."
-                                 : L"Add the updates that go into the WIM. They must be for " + windowsName(loaded_->edition.build) + L" " + catalogVersionOf(loaded_->edition) + (catalogVersionOf(loaded_->edition) == versionOf(loaded_->edition) ? L"." : L", which also fit " + versionOf(loaded_->edition) + L"."));
+                                 : L"Add the updates that go into the WIM. They must be for " + windowsName(loaded_->edition.build) + L" " + versionOf(loaded_->edition) + (catalogVersionsOf(loaded_->edition).size() == 1 ? L"." : L". Those of 2004 to 22H2 are the same."));
     p.text(IDC_UP_NOTE, building ? L"" : checkpointHint(added_, loaded_->edition, loaded_->checkpoint && !startsFresh(loaded_->in, added_)));
     p.enable(IDC_UP_FILE, still);
     p.enable(IDC_UP_DIR, still);

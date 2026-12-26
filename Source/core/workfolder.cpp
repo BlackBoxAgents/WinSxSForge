@@ -1,4 +1,5 @@
 #include "workfolder.h"
+#include "source.h"
 #include "util.h"
 #include <windows.h>
 #include <filesystem>
@@ -28,7 +29,7 @@ bool isRunning(DWORD pid) {
 
 // A killed load can leave 5 GB there. One with our own number is old too, if a load begins: this program runs one at a time
 void clearOld(bool beside) {
-    std::error_code ec, ignored;
+    std::error_code ec;
     for (fs::directory_iterator it(longPath(tempDir()), ec), end; !ec && it != end; it.increment(ec)) {
         auto name = it->path().filename().wstring();
         if (!name.starts_with(kName)) continue;
@@ -38,7 +39,8 @@ void clearOld(bool beside) {
         bool numbered = *rest == L'_' && name == own + L"_" + std::to_wstring(wcstoul(rest + 1, nullptr, 10));
         if ((name != own && !numbered) || (pid == GetCurrentProcessId() ? beside || numbered : isRunning(pid))) continue;
         if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) continue;
-        fs::remove_all(it->path(), ignored);              // deletes a link inside, not what it points to
+        try { removeTree(it->path().wstring()); }         // deletes a link inside, not what it points to
+        catch (const Error&) {}
     }
 }
 
@@ -56,6 +58,9 @@ WorkFolder::WorkFolder(bool beside) {
     throw Error(errorText("Cannot create", path, ec ? ec.value() : ERROR_ALREADY_EXISTS));
 }
 
-WorkFolder::~WorkFolder() { std::error_code ec; fs::remove_all(longPath(path), ec); }
+WorkFolder::~WorkFolder() {
+    try { removeTree(path); }
+    catch (const std::exception&) {}
+}
 
 }

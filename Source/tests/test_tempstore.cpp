@@ -361,12 +361,67 @@ TEST(temp_check_store) {
     CHECK(lines.size() == 2 && lines[0].find(kApp) != std::wstring::npos && has(utf8(lines[0]), "folder") && lines[1].find(kBare) != std::wstring::npos && has(utf8(lines[1]), "manifest"));
     for (auto& e : fs::directory_iterator(source->root() + L"\\builds")) putFile(e.path().wstring(), "damaged");
     lines = checkStore(*source, s.p);
-    CHECK(lines.size() == 2 && has(utf8(lines[1]), "26300.100"));
+    CHECK(lines.size() == 4 && has(utf8(lines[2]), "26300.100"));             // and what the list of files knows
     RepairSource other(s.dir + L"\\ordinary", s.p);       // not staged: nobody knows what its image had
     loadFiles({makeImages(s.dir + L"\\one", {{L"Professional", L"Pro", L"9", L"26300", L"100"}}, {{kNtdll + L"\\ntdll.dll", "x"}, {L"Manifests\\" + kNtdll + L".manifest", "<assembly />"}, {L"Manifests\\" + kGone + L".manifest", "<assembly><file name=\"gone.dll\" /></assembly>"}})}, other, s.p);
     CHECK(checkStore(other, s.p).empty());
     s.p.cancel = true;
     CHECK_THROWS_AS(checkStore(*source, s.p), Cancelled);
+}
+
+TEST(temp_check_finds_missing_files) {                    // inside a component that is there
+    Stage s(L"ts_files");
+    auto source = s.pro();
+    const auto app = source->winsxs() + L"\\" + kApp + L"\\app.dll", late = source->winsxs() + L"\\" + kApp + L"\\sub\\late.dll";
+    auto found = [&] { auto lines = checkStore(*source, s.p); std::string all; for (auto& l : lines) all += utf8(l) + "\n"; return all; };
+    CHECK(found().empty());
+    fs::remove(app);
+    CHECK(has(found(), "app.dll is missing") && has(found(), utf8(kApp).c_str()) && checkStore(*source, s.p).size() == 1);
+    putFile(app, "ap");
+    CHECK(has(found(), "app.dll has another size") && checkStore(*source, s.p).size() == 1);
+    putFile(app, "app");
+    CHECK(found().empty());
+    // An update goes in, and replaces a file
+    markStaged(*source, false);
+    putFile(app, "whole now"), putFile(late, "late");
+    CHECK(found().empty());                               // not whole: nothing is known
+    markStaged(*source, true);
+    CHECK(found().empty());
+    fs::remove(late), fs::remove(app);
+    CHECK(has(found(), "2 files are missing, such as") && checkStore(*source, s.p).size() == 1);
+    source.reset();
+    source = s.pro();                                     // used again: still known
+    CHECK(has(found(), "2 files are missing"));
+    markWimMade(*source, L"D:\\x.wim");
+    CHECK(has(found(), "2 files are missing"));
+    // The list is damaged, or from before: no claim
+    const auto list = s.folder() + L"\\WinSxSForge.files";
+    const auto was = text(list);
+    putFile(list, was.substr(0, was.size() / 2));
+    CHECK(found().empty());
+    putFile(list, was);
+    CHECK(has(found(), "2 files are missing"));
+    auto marker = text(s.folder() + kMarker);             // 0.05 does not know the line, and drops it when it adds an update
+    const auto at = marker.find("files=");
+    CHECK(at != marker.npos);
+    if (at == marker.npos) return;
+    writeFlushed(s.folder() + kMarker, marker.erase(at, marker.find('\n', at) + 1 - at));
+    CHECK(found().empty() && s.only().staged);
+    fs::remove(list);
+    CHECK(found().empty());
+    source.reset();
+    source = s.pro();
+    CHECK(found().empty() && source->root() == s.folder());
+}
+TEST(temp_killed_while_the_list_of_files_is_written) {    // the folder does not count as whole then
+    Stage s(L"ts_files_killed");
+    auto source = s.pro();
+    markStaged(*source, false);
+    int stops = 0;
+    { Fault f([&](const std::wstring& at) { if (at == L"files-listed") stops++, throw Error("stop"); }); CHECK(has(message([&] { markStaged(*source, true); }), "stop")); }
+    CHECK(stops == 1 && !s.only().staged && checkStore(*source, s.p).empty());
+    source.reset();
+    CHECK(!s.plan().reuse && s.pro()->root() == s.folder() && s.only().staged);
 }
 
 TEST(temp_list_that_cannot_be_read) {

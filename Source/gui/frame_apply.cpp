@@ -29,8 +29,7 @@ void Frame::makeApply() {
     p.label(IDC_NAME_LABEL, L"Name", {Tone::Mute, Font::Small});
     p.edit(IDC_NAME, L"Name");
     p.label(IDC_PARTS_LABEL, L"Add to the name", {Tone::Mute, Font::Small});
-    p.button(IDC_PART_DISPLAY, Kind::Check, Icon::None, L"Display version");
-    p.button(IDC_PART_BUILD, Kind::Check, Icon::None, L"OS build");
+    p.button(IDC_PART_DISPLAY, Kind::Check, Icon::None, L"Windows version");
     p.button(IDC_PART_EDITION, Kind::Check, Icon::None, L"Edition");
     p.button(IDC_PART_MMYY, Kind::Check, Icon::None, L"Date, MM-YY");
     p.button(IDC_PART_MMDDYY, Kind::Check, Icon::None, L"Date, MM-DD-YY");
@@ -67,7 +66,7 @@ int Frame::layoutApply(int w, int h) {
     const int top = y;
 
     // The left side. In a low window the gaps are smaller, so that it needs no scroll bar
-    const int file = p.height(IDC_FILE, left - 28), kept = p.height(IDC_KEPT, left - 28), full = 38 + 377 + file + 22 + 38 + 28 + kept, tight = std::clamp((full + top + 12 - h + 11) / 12, 0, 6);
+    const int file = p.height(IDC_FILE, left - 28), kept = p.height(IDC_KEPT, left - 28), full = 38 + 348 + file + 22 + 38 + 28 + kept, tight = std::clamp((full + top + 12 - h + 11) / 12, 0, 6);
     p.tab(IDC_CREATE_TAB, x, y);
     y += 38;
     const int form = y;
@@ -77,12 +76,12 @@ int Frame::layoutApply(int w, int h) {
         p.field(id, x + 14, y + 23, width);
         y += 59;
     };
-    p.box(x, form, left, 14 + 59 + 12 - tight + 23 + 5 * (29 - tight / 2) + 9 - tight + 59 + 12 - tight + 22 + file + 14, look::card, kAllCorners & ~kTopLeft);
+    p.box(x, form, left, 14 + 59 + 12 - tight + 23 + 4 * (29 - tight / 2) + 9 - tight + 59 + 12 - tight + 22 + file + 14, look::card, kAllCorners & ~kTopLeft);
     field(IDC_NAME_LABEL, IDC_NAME, left - 28);
     y += 12 - tight;
     p.put(IDC_PARTS_LABEL, x + 14, y, left - 28, 19);
     y += 23;
-    for (int id : {IDC_PART_DISPLAY, IDC_PART_BUILD, IDC_PART_EDITION, IDC_PART_MMYY, IDC_PART_MMDDYY}) p.put(id, x + 12, y, std::min(p.width(id), left - 28), 24), y += 29 - tight / 2;
+    for (int id : {IDC_PART_DISPLAY, IDC_PART_EDITION, IDC_PART_MMYY, IDC_PART_MMDDYY}) p.put(id, x + 12, y, std::min(p.width(id), left - 28), 24), y += 29 - tight / 2;
     y += 9 - tight;
     const int browse = p.width(IDC_SAVE_BROWSE);
     p.put(IDC_SAVE_BROWSE, x + left - 14 - browse, y + 23, browse, 36);
@@ -212,12 +211,11 @@ void Frame::showApply() {
     const bool running = busy_ == Busy::Build, still = !running && !closing_;
     const auto why = applyProblem();
     p.text(IDC_APPLY_HINT, running ? L"You can leave this page. The work goes on." : why.empty() ? result_ ? L"Check the list, then press Process again." : L"Check the list, then press Process." : why);
-    p.face(IDC_PART_DISPLAY, Icon::None, L"Display version", versionOf(loaded_->edition));
-    p.face(IDC_PART_BUILD, Icon::None, L"OS build", buildOf(loaded_->edition));
+    p.face(IDC_PART_DISPLAY, Icon::None, L"Windows version", windowsPart(loaded_->edition));
     p.face(IDC_PART_EDITION, Icon::None, L"Edition", shortEdition(loaded_->edition));
     p.face(IDC_PART_MMYY, Icon::None, L"Date, MM-YY", dateText(DatePart::MonthYear, now));
     p.face(IDC_PART_MMDDYY, Icon::None, L"Date, MM-DD-YY", dateText(DatePart::MonthDayYear, now));
-    for (auto [id, on] : {std::pair{IDC_PART_DISPLAY, n.version == VersionPart::Display}, {IDC_PART_BUILD, n.version == VersionPart::Build}, {IDC_PART_EDITION, n.edition}, {IDC_PART_MMYY, n.date == DatePart::MonthYear}, {IDC_PART_MMDDYY, n.date == DatePart::MonthDayYear}}) {
+    for (auto [id, on] : {std::pair{IDC_PART_DISPLAY, n.version == VersionPart::Display}, {IDC_PART_EDITION, n.edition}, {IDC_PART_MMYY, n.date == DatePart::MonthYear}, {IDC_PART_MMDDYY, n.date == DatePart::MonthDayYear}}) {
         if ((Button_GetCheck(p.item(id)) == BST_CHECKED) != on) Button_SetCheck(p.item(id), on);
         p.enable(id, still);
     }
@@ -281,7 +279,8 @@ void Frame::process() {
     auto there = std::make_shared<bool>(false);
     const auto order = orderNow();
     const auto wim = order.wim;
-    post(Light, [there, order, place = loaded_->place](Progress&) {
+    post(Light, [this, there, order, place = loaded_->place](Progress& p) {
+        guard({folderOf(order.wim)}, p);
         requireNotTemporary(folderOf(order.wim), place);
         *there = present(order.wim);
     }, [this, there, wim, number = loaded_->number](std::exception_ptr e) {
@@ -329,6 +328,7 @@ void Frame::built(const BuildResult& r) {
     busy_ = Busy::None;
     stopping_ = false;
     result_ = r;
+    result_->remarks.insert(result_->remarks.begin(), theirs_.begin(), theirs_.end());
     const bool made = r.end == BuildResult::End::Made;
     status_ = made ? L"Finished" : r.end == BuildResult::End::Stopped ? L"Stopped. No new WIM was made" : L"No new WIM was made";
     if (r.end == BuildResult::End::Stopped && run_) for (auto& s : run_->states) if (s == (int)StepState::Running + 1) s = 0;
