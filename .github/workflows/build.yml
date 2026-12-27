@@ -31,7 +31,7 @@ jobs:
         # Without administrator rights, as the program is used: with them Windows lets the tests read folders that are closed
         run: |
           # On Windows Server only an administrator can mount an ISO, and the restricted account cannot make a drive letter
-          $needAdmin = 'images_in_an_iso', 'copy_who_may_change_a_new_folder_of_a_drive'
+          $needAdmin = 'images_in_an_iso', 'copy_who_may_change_a_new_folder_of_a_drive', 'flow_rights_of_the_default_folders'
           # In four parts at the same time, each with a TEMP folder of its own
           $parts = 1..4 | ForEach-Object {
               $dir = "$env:RUNNER_TEMP\part$_"; New-Item -ItemType Directory "$dir\temp" | Out-Null
