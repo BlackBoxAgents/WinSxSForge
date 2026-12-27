@@ -3,8 +3,12 @@ param([switch]$Test, [switch]$Package, [switch]$Setup)
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot
 $wimlib = "$project\Source\third_party\wimlib"
-if (-not (Test-Path "$wimlib\wimlib.h")) { throw "Missing: $wimlib\wimlib.h. Take it from the devel folder of wimlib-1.14.1-windows-x86_64-bin.zip (https://wimlib.net/downloads/)." }
-if (-not (Test-Path "$project\Tools\libwim-15.dll")) { throw "Missing: $project\Tools\libwim-15.dll. Take it from wimlib-1.14.1-windows-x86_64-bin.zip (https://wimlib.net/downloads/)." }
+if (-not (Test-Path "$wimlib\wimlib.h")) { throw "Missing: $wimlib\wimlib.h. Take it from the devel folder of wimlib-1.14.4-windows-x86_64-bin.zip (https://wimlib.net/downloads/)." }
+if (-not (Test-Path "$project\Tools\libwim-15.dll")) { throw "Missing: $project\Tools\libwim-15.dll. Take it from wimlib-1.14.4-windows-x86_64-bin.zip (https://wimlib.net/downloads/)." }
+# The files that the releases are built with. wimlib.net gives no checksums: these are of the zip from there, 2026-12-26
+foreach ($file in @("$project\Tools\libwim-15.dll", '6480B53D4ECD4423AF9E100FE15E3D2C3D114EFF33FBA07977E46C1AB124342E'), @("$wimlib\wimlib.h", 'F72917A31A956B4B3C158477C7595439B97E3E9C90F2CA21A082699D69446901')) {
+    if ((Get-FileHash $file[0]).Hash -ne $file[1]) { throw "Not the file of wimlib 1.14.4: $($file[0])" }
+}
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 # -requires skips Build Tools installs that lack the bundled CMake or the C++ compiler
 $vs = & $vswhere -latest -products * -property installationPath -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 Microsoft.VisualStudio.Component.VC.CMake.Project
@@ -20,7 +24,7 @@ if (-not (Test-Path "$wimlib\libwim.lib")) {
 $cmake = "$vs\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
 & $cmake -S "$project\Source" -B "$project\build" -G 'Visual Studio 18 2026' -A x64 -DCMAKE_GENERATOR_INSTANCE="$vs"
 if ($LASTEXITCODE) { throw 'CMake configure failed.' }
-& $cmake --build "$project\build" --config Release
+& $cmake --build "$project\build" --config Release --parallel
 if ($LASTEXITCODE) { throw 'Build failed.' }
 if ($Test) {
     & "$project\build\bin\Release\forge_tests.exe"

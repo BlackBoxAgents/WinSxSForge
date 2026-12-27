@@ -2,6 +2,7 @@
 #include "components.h"
 #include "loader.h"
 #include "package.h"
+#include "signature.h"
 #include "wim.h"
 #include "workfolder.h"
 #include <windows.h>
@@ -131,6 +132,7 @@ std::vector<Job> rebuildJobs(Choice& choice, const NameMap<std::wstring>& manife
     forEachParallel(order.size(), L"Reading manifests", progress, [&](size_t i) { lists[i] = readManifest(order[i].second, base); });
 
     std::vector<Job> jobs;
+    size_t unnamed = 0;
     for (size_t i = 0; i < order.size(); i++) {
         progress.check();
         auto& c = order[i].first;
@@ -154,7 +156,14 @@ std::vector<Job> rebuildJobs(Choice& choice, const NameMap<std::wstring>& manife
             if (!inUpdate.insert(x.path).second) throw Error("This update lists a file twice: " + utf8(joinPath(c, x.path)));
             Job j = std::move(x.job);
             j.target = target(x.path);
-            if (auto f = lists[i]->files.find(x.path); f != lists[i]->files.end()) j.finalHash = f->second;
+            auto hashOf = [&](const std::wstring& file) { auto f = lists[i]->files.find(file); return f == lists[i]->files.end() ? std::string() : f->second; };
+            j.finalHash = hashOf(x.path);
+            if (j.finalHash.empty()) {
+                // Without it a wrong file would be taken as it is. Only the way back to the original of a file that has one may lack it, as in updates of Windows 10 from 2021:
+                // what anyBase in delta.cpp makes with it is taken only if it leads to the SHA-256 of another file
+                if (j.kind != Kind::Whole || !same(x.path.substr(0, 2), L"r\\") || hashOf(x.path.substr(2)).empty()) throw Error("The manifest of " + utf8(c) + " has no SHA-256 for " + utf8(x.path) + ". Nothing was copied.");
+                unnamed++;
+            }
             if (j.kind == Kind::NeedsBase) j.bases = bases(x.path);
             jobs.push_back(std::move(j));
         }
@@ -170,6 +179,7 @@ std::vector<Job> rebuildJobs(Choice& choice, const NameMap<std::wstring>& manife
             jobs.push_back(std::move(j));
         }
     }
+    if (unnamed && progress.log) progress.log(std::to_wstring(unnamed) + L" files that lead back to older versions have no SHA-256 in this update. What is made with them is checked");
     return jobs;
 }
 
@@ -258,17 +268,28 @@ Needs needsOf(const std::wstring& update) {
     return {firstBytes(update) == "MSCF" ? size * 3 : size / 5 * 6, size * 2};
 }
 
+void requireRoom(const std::wstring& work, const std::wstring& source, const Needs& needs) {
+    if (NoCaseEqual()(volumeOf(work), volumeOf(source))) return requireSpace(source, needs.work + needs.source);
+    requireSpace(work, needs.work);
+    requireSpace(source, needs.source);
+}
+
 // Adds what the repair source needs from one MSU or CAB
 void addPackage(const std::wstring& file, RepairSource& source, Progress& progress) {
     auto log = [&](const std::wstring& text) { if (progress.log) progress.log(text); };
     source.requireReady();
     log(file);
-    auto id = wide(sha256File(file, &progress));
+    const HeldFile held(file);                            // so what is checked here is what is unpacked below
+    const auto real = held.realPath();                    // file is only for people from here on: a link in it can be turned
+    auto id = wide(sha256File(real, &progress));
     if (source.history().isLoaded(id)) return log(L"Already loaded, skipped");
     std::error_code ec;
     uint32_t family = source.family();
     if (!family || !fs::exists(longPath(joinPath(source.winsxs(), L"Manifests")), ec))
         throw Error("The repair source is empty. Load a WIM or ISO of this Windows version first, so there is something to update.");
+    if (progress.step) progress.step(L"Checking the signature", 0, 1);
+    held.requireMicrosoft();
+    progress.check();
 
     std::wstring build, kb;
     Outcome outcome;
@@ -276,14 +297,9 @@ void addPackage(const std::wstring& file, RepairSource& source, Progress& progre
         source.newStaging();                              // first: what a killed load left there can be many GB
         WorkFolder work;
         faultPoint(L"space");
-        const auto [forWork, forSource] = needsOf(file);
-        if (NoCaseEqual()(volumeOf(work.path), volumeOf(source.root()))) requireSpace(source.root(), forWork + forSource);
-        else {
-            requireSpace(work.path, forWork);
-            requireSpace(source.root(), forSource);
-        }
+        requireRoom(work.path, source.root(), needsOf(real));
         log(L"Unpacking...");
-        auto packages = openPackages(file, joinPath(work.path, L"p"), family, progress);
+        auto packages = openPackages(real, joinPath(work.path, L"p"), family, progress);
         auto main = mainOf(packages);
         build = main->build;
         kb = main->kb;

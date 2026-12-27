@@ -3,9 +3,9 @@
 #include <windows.h>
 #include <winhttp.h>
 #include <algorithm>
-#include <atomic>
 #include <charconv>
 #include <chrono>
+#include <deque>
 #include <map>
 #include <set>
 #include <memory>
@@ -18,6 +18,8 @@ namespace forge {
 namespace {
 
 const char* kNoRead = "The Microsoft Update Catalog could not be read. You can still add .msu or .cab files by hand.";
+const char* kBusy = "The Microsoft Update Catalog was asked too often, and wants you to wait a few minutes.";
+void refuseBusy(std::string_view html) { if (html.find("ctl00_catalogBody_searchThrottled") != html.npos) throw CatalogBusy(kBusy); }
 
 std::string decodeEntities(std::string s) {
     static const std::pair<const char*, const char*> table[] = {{"&lt;", "<"}, {"&gt;", ">"}, {"&quot;", "\""}, {"&#39;", "'"}, {"&amp;", "&"}};
@@ -77,8 +79,10 @@ std::string http(const wchar_t* verb, const std::wstring& path, const std::strin
     DWORD status = 0, size = sizeof status;
     if (!WinHttpSendRequest(request.get(), headers.c_str(), (DWORD)-1, (void*)body.data(), (DWORD)body.size(), (DWORD)body.size(), 0) ||
         !WinHttpReceiveResponse(request.get(), nullptr) ||
-        !WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &size, nullptr) || status != 200)
+        !WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &size, nullptr) || status != 200) {
+        if (status == 429) throw CatalogBusy(kBusy);
         throw CatalogUnreadable(std::string(kNoRead) + " (HTTP " + std::to_string(status) + ", Windows error " + std::to_string(GetLastError()) + ")");
+    }
     std::string out;
     for (;;) {
         DWORD n = 0;
@@ -104,10 +108,12 @@ std::string percentEncode(std::string_view s) {
     return out;
 }
 
+std::string pageOf(const std::string& query, size_t page, Progress& progress) { return http(L"GET", L"/Search.aspx?q=" + wide(percentEncode(query)) + (page ? L"&p=" + std::to_wstring(page) : L""), {}, progress); }
+
 std::vector<CatalogEntry> search(const std::string& query, Progress& progress) {
     progress.check();
     if (progress.log) progress.log(L"Searching the catalog for " + wide(query));
-    return searchPages([&](size_t page) { return http(L"GET", L"/Search.aspx?q=" + wide(percentEncode(query)) + (page ? L"&p=" + std::to_wstring(page) : L""), {}, progress); });
+    return searchPages([&](size_t page) { return pageOf(query, page, progress); });
 }
 
 // One entry per KB (the same patch is listed once per version), newest first
@@ -133,7 +139,8 @@ namespace {
 
 std::vector<CatalogEntry> rowsOf(std::string_view html) {
     static const std::regex rowStart(R"(<tr id="[0-9a-fA-F-]+_R\d+")");
-    static const std::regex kbRe(R"(\((KB\d+)\))"), ubrRe(R"(\(\d+\.(\d+)\)\s*$)"), dateRe(R"((\d+)/(\d+)/(\d{4}))"), versionRe(R"(version (\d\dH\d))", std::regex::icase);
+    static const std::regex kbRe(R"(\((KB\d+)\))"), ubrRe(R"(\(\d+\.(\d+)\)\s*$)"), dateRe(R"((\d+)/(\d+)/(\d{4}))"), versionRe(R"(\b(\d\dH\d|2004)\b)", std::regex::icase);
+    refuseBusy(html);
     std::vector<size_t> starts;
     for (std::cregex_iterator it(html.data(), html.data() + html.size(), rowStart), end; it != end; ++it) starts.push_back(it->position());
     if (starts.empty()) {
@@ -151,7 +158,7 @@ std::vector<CatalogEntry> rowsOf(std::string_view html) {
         std::smatch m;
         if (std::regex_search(title, m, kbRe)) e.kb = wide(m[1].str());
         if (std::regex_search(title, m, ubrRe)) e.ubr = number<uint32_t>(m[1].str());
-        if (std::regex_search(title, m, versionRe)) e.versions = {wide(m[1].str())};
+        for (std::sregex_iterator it(title.begin(), title.end(), versionRe), end; it != end; ++it) if (auto v = wide(it->str()); !std::ranges::count(e.versions, v)) e.versions.push_back(v);        // a title can name two
         if (std::regex_match(date, m, dateRe)) {
             char buf[16];
             snprintf(buf, sizeof buf, "%s-%02u-%02u", m[3].str().c_str(), number<unsigned>(m[1].str()), number<unsigned>(m[2].str()));
@@ -181,8 +188,18 @@ std::vector<CatalogEntry> inEnglish(std::vector<CatalogEntry> all) {
 
 std::vector<CatalogEntry> parseSearch(std::string_view html) { return inEnglish(rowsOf(html)); }
 
+CatalogPage parsePage(std::string_view html) {
+    static const std::regex count(R"(searchDuration">[^<]*?of (\d+) \(page (\d+) of (\d+)\))");
+    CatalogPage page{rowsOf(html)};
+    std::cmatch m;
+    if (std::regex_search(html.data(), html.data() + html.size(), m, count)) page.all = m[1], page.number = number<uint32_t>(m[2].str()), page.pages = number<uint32_t>(m[3].str());
+    if (page.pages > 40 || (!page.all.empty() && number<uint32_t>(page.all) >= 1000)) throw CatalogUnreadable("The Microsoft Update Catalog gives no more than 1000 results, and this search has that many. Updates can be missing, so the list is not used.");
+    return page;
+}
+
 std::vector<CatalogFile> parseDownloadDialog(std::string_view html) {
     static const std::regex line(R"(downloadInformation\[0\]\.files\[(\d+)\]\.(url|sha256|digest|fileName)\s*=\s*'([^']*)')");
+    refuseBusy(html);
     // http:// links are upgraded and host-checked by the downloader, never fetched as is
     static const std::wregex nameOk(LR"(^[A-Za-z0-9._-]+\.(msu|cab)$)");
     std::map<int, CatalogFile> files;
@@ -204,17 +221,12 @@ std::vector<CatalogFile> parseDownloadDialog(std::string_view html) {
 }
 
 std::vector<CatalogEntry> searchPages(const std::function<std::string(size_t page)>& get) {
-    static const std::regex count(R"(searchDuration">[^<]*\(page (\d+) of (\d+)\))");
-    const auto first = get(0);
-    auto all = rowsOf(first);
-    std::smatch m;
-    const auto pages = std::regex_search(first, m, count) ? number<uint32_t>(m[2].str()) : 1;
-    if (pages > 40) throw CatalogUnreadable(kNoRead);      // the catalog gives no more than 1000 rows
-    for (uint32_t n = 1; n < pages; n++) {
-        const auto page = get(n);
-        auto more = rowsOf(page);
-        if (more.empty() || !std::regex_search(page, m, count) || number<uint32_t>(m[1].str()) != n + 1) throw CatalogUnreadable(kNoRead);      // not another page once more
-        std::ranges::move(more, std::back_inserter(all));
+    auto first = parsePage(get(0));
+    auto all = std::move(first.rows);
+    for (uint32_t n = 1; n < first.pages; n++) {
+        auto page = parsePage(get(n));
+        if (page.rows.empty() || page.number != n + 1) throw CatalogUnreadable(kNoRead);      // not another page once more
+        std::ranges::move(page.rows, std::back_inserter(all));
     }
     return inEnglish(std::move(all));
 }
@@ -223,15 +235,11 @@ namespace {
 
 const wchar_t* productOf(uint32_t family) { return family < 22000 ? L"Windows 10" : L"Windows 11"; }
 
-std::vector<CatalogEntry> findMonthOf(uint32_t family, const std::wstring& version, std::string_view yyyyMm, Progress& progress) {
-    auto found = search("Cumulative Update " + utf8(productOf(family)) + " version " + utf8(version) + " x64 " + std::string(yyyyMm), progress);
-    std::erase_if(found, [&](auto& e) { return !isWanted(e) || !isFor(e, family, version) || !utf8(e.title).starts_with(yyyyMm); });
-    return found;
-}
+std::string queryOf(uint32_t family, const std::wstring& version) { return "Cumulative Update " + utf8(productOf(family)) + " version " + utf8(version) + " x64"; }
 
 }
 
-bool isFor(const CatalogEntry& e, uint32_t family, const std::wstring& version) { return contains(e.title, productOf(family)) && contains(e.title, version.c_str()); }
+bool isFor(const CatalogEntry& e, uint32_t family) { return contains(e.title, productOf(family)) && std::ranges::any_of(versionsOfFamily(family), [&](auto& v) { return std::ranges::count(e.versions, v) > 0; }); }
 
 std::vector<std::wstring> newWindows(const std::vector<CatalogEntry>& entries) {
     static const std::wregex named(LR"(Windows (\d\d)(?:,? version (\d\dH\d))?\b)", std::regex::icase);
@@ -265,9 +273,9 @@ std::vector<std::wstring> findNewWindows(std::string_view yyyyMm, Progress& prog
     return {};
 }
 
-// From then on, each month until now has some (seen on 2026-12-24)
+// From then on, nearly each month until now has some (seen on 2026-12-26)
 std::string firstMonthOf(uint32_t family, const std::wstring& version) {
-    if (family == 19041) return version == L"22H2" ? "2022-10" : "";
+    if (family == 19041) return version == L"2004" ? "2020-05" : version == L"20H2" ? "2020-10" : version == L"21H1" ? "2021-05" : version == L"21H2" ? "2021-11" : version == L"22H2" ? "2022-10" : "";
     if (family == 22621) return version == L"22H2" ? "2022-09" : version == L"23H2" ? "2023-09" : "";
     return version == L"25H2" ? "2025-08" : version == L"26H1" ? "2026-02" : version == L"26H2" ? "2026-08" : version == L"24H2" ? "2024-06" : "";
 }
@@ -278,84 +286,122 @@ std::vector<CatalogEntry> findMonth(uint32_t family, std::string_view yyyyMm, Pr
     if (versions.empty()) throw Error("Unknown Windows family " + std::to_string(family) + ".");
     if (!std::regex_match(yyyyMm.begin(), yyyyMm.end(), monthRe)) throw Error("The month must look like 2026-12.");
     std::vector<CatalogEntry> all;
-    for (auto& v : versions) std::ranges::move(findMonthOf(family, v, yyyyMm, progress), std::back_inserter(all));
+    for (auto& v : versions) std::ranges::move(search(queryOf(family, v) + " " + std::string(yyyyMm), progress), std::back_inserter(all));
+    std::erase_if(all, [&](auto& e) { return !isWanted(e) || !isFor(e, family) || !utf8(e.title).starts_with(yyyyMm); });
     return mergeByKb(std::move(all));
 }
 
-std::vector<CatalogEntry> findAll(uint32_t family, std::string_view until, Progress& progress, const MonthSearch& given, std::vector<CatalogMonth>* odd) {
+std::string monthOf(const CatalogEntry& e) {
+    static const std::wregex month(LR"(^\d{4}-\d{2}(?=\s|$))");
+    std::wsmatch m;
+    return std::regex_search(e.title, m, month) ? utf8(m.str()) : "";
+}
+
+std::vector<CatalogEntry> findAll(uint32_t family, std::string_view until, Progress& progress, const PageSearch& given, std::vector<CatalogMonth>* odd, CatalogKept* kept) {
     static const std::regex untilRe(R"(\d{4}-\d{2}(-\d{2})?)");
-    if (versionsOfFamily(family).empty()) throw Error("Unknown Windows family " + std::to_string(family) + ".");
+    const auto& versions = versionsOfFamily(family);
+    if (versions.empty()) throw Error("Unknown Windows family " + std::to_string(family) + ".");
     if (!std::regex_match(until.begin(), until.end(), untilRe)) throw Error("The month must look like 2026-12.");
     using namespace std::chrono;
-    auto monthOf = [](std::string_view s) { return year(number<int>(s.substr(0, 4))) / month(number<unsigned>(s.substr(5, 2))); };
-    const auto lastMonth = until.substr(0, 7);
-    const auto to = monthOf(until) / day(until.size() > 7 ? number<unsigned>(until.substr(8)) : 28);         // a month alone is one that is over
+    auto asMonth = [](std::string_view s) { return year(number<int>(s.substr(0, 4))) / month(number<unsigned>(s.substr(5, 2))); };
+    const auto to = asMonth(until) / day(until.size() > 7 ? number<unsigned>(until.substr(8)) : 28);         // a month alone is one that is over
     if (!to.ok()) throw Error("The month must look like 2026-12.");
-    const bool begun = sys_days(to) <= sys_days(monthOf(until) / Tuesday[2]);         // Microsoft's day of updates, in all time zones
-    const MonthSearch search = given ? given : [family](const std::wstring& version, const std::string& month, Progress& p) { return findMonthOf(family, version, month, p); };
-    std::string from = "9999";
-    for (auto& v : versionsOfFamily(family)) from = std::min(from, firstMonthOf(family, v));
-    std::vector<CatalogMonth> months;                     // each of each version
-    for (int n = std::stoi(from) * 12 + std::stoi(from.substr(5)) - 1;; n++) {
-        char text[16];
-        snprintf(text, sizeof text, "%04d-%02d", n / 12, n % 12 + 1);
-        if (text > lastMonth) break;
-        for (auto& v : versionsOfFamily(family)) if (text >= firstMonthOf(family, v)) months.push_back({v, text});
-    }
-    std::vector<CatalogEntry> all;
-    std::vector<CatalogMonth> empty;
-    std::map<std::wstring, std::string> newest;           // the last month of a version that has something
-    std::mutex lock;                                      // of these, error and done
+    const bool begun = sys_days(to) <= sys_days(asMonth(until) / Tuesday[2]);         // Microsoft's day of updates, in all time zones
+    const PageSearch search = given ? given : [family](const std::wstring& version, uint32_t n, Progress& p) { return parsePage(pageOf(queryOf(family, version), n - 1, p)); };
+
+    CatalogKept own;
+    auto& pages = kept ? *kept : own;
+    std::deque<std::pair<std::wstring, uint32_t>> next;   // that are not read yet
+    auto askRest = [&](const std::wstring& version) { for (uint32_t n = 2; n <= pages.at({version, 1}).pages; n++) if (!pages.contains({version, n})) next.push_back({version, n}); };
+    for (auto& v : versions) pages.contains({v, 1}) ? askRest(v) : next.push_back({v, 1});
+    std::mutex lock;                                      // of all that the threads share
     std::exception_ptr error;
-    size_t done = 0;
-    std::atomic<size_t> next = 0, again = 0;
+    size_t working = 0, again = 0, anew = 0;
     Progress shared;                                      // of all threads: only its cancel is used
     auto work = [&] {
-        for (size_t i; !shared.cancel && (i = next++) < months.size();) for (int tries = 1;; tries++) {
-            try {
-                const auto& [version, month] = months[i];
-                auto found = search(version, month, shared);
-                if (found.empty() && tries < 5) throw CatalogUnreadable(kNoRead);      // in an outage the catalog says that there is nothing
-                std::lock_guard l(lock);
-                if (!found.empty()) newest[version] = std::max(newest[version], month);
-                else empty.push_back(months[i]);
-                std::ranges::move(found, std::back_inserter(all));
-                done++;
-                break;
+        for (std::unique_lock l(lock); !shared.cancel; l.lock()) {
+            if (next.empty()) {
+                if (!working) return;
+                l.unlock();                               // the first page of a version can bring more
+                std::this_thread::sleep_for(milliseconds(20));
+                continue;
             }
-            catch (const CatalogUnreadable&) {
-                // It refuses pages for some seconds when it is asked a lot
-                for (int wait = given ? 1 : 250 << tries; tries < 5 && wait > 0 && !shared.cancel; wait -= 25) std::this_thread::sleep_for(std::chrono::milliseconds(25));
-                if (tries < 5 && !shared.cancel) { again++; continue; }
-                std::lock_guard l(lock); if (!error) error = std::current_exception();
+            const auto key = next.front();
+            next.pop_front();
+            working++;
+            l.unlock();
+            for (int tries = 1;; tries++) {
+                try {
+                    auto page = search(key.first, key.second, shared);
+                    if (key.second == 1) page.rows = inEnglish(std::move(page.rows));
+                    else if (std::ranges::none_of(page.rows, [](auto& e) { return contains(e.title, L"Update for ") || contains(e.title, L"Preview for "); })) throw CatalogUnreadable(kNoRead);       // the rows of a last page can be about something else, but not in another language
+                    if (key.second > 1 ? page.rows.empty() || page.number != key.second : page.rows.empty() && tries < 5) throw CatalogUnreadable(kNoRead);         // another page, or an outage, in which the catalog says that there is nothing
+                    l.lock();
+                    const auto first = pages.find({key.first, 1});
+                    if (key.second == 1) pages[key] = std::move(page), askRest(key.first);
+                    else if (first != pages.end() && first->second.all == page.all) pages[key] = std::move(page);
+                    else if (first != pages.end()) {      // an update came or went since the first page, and the rows have moved from page to page
+                        std::erase_if(pages, [&](auto& p) { return p.first.first == key.first; });
+                        std::erase_if(next, [&](auto& k) { return k.first == key.first; });
+                        next.push_back({key.first, 1});
+                        if (++anew > 3) error = std::make_exception_ptr(CatalogUnreadable(kNoRead)), shared.cancel = true;
+                    }
+                    working--;
+                    l.unlock();
+                    break;
+                }
+                catch (const CatalogBusy&) { if (!l) l.lock(); if (!error) error = std::current_exception(); }
+                catch (const CatalogUnreadable&) {
+                    if (l) l.unlock();
+                    // It refuses pages for some seconds when it is asked a lot
+                    for (int wait = given ? 1 : 250 << tries; tries < 5 && wait > 0 && !shared.cancel; wait -= 25) std::this_thread::sleep_for(milliseconds(25));
+                    l.lock();
+                    if (tries < 5 && !shared.cancel) { again++; l.unlock(); continue; }
+                    if (!error) error = std::current_exception();
+                }
+                catch (...) { if (!l) l.lock(); if (!error) error = std::current_exception(); }
+                shared.cancel = true;
+                return;
             }
-            catch (...) { std::lock_guard l(lock); if (!error) error = std::current_exception(); }
-            shared.cancel = true;
-            break;
         }
     };
-    if (progress.log) progress.log(L"Searching the catalog from " + wide(months.empty() ? "" : months.front().month) + L" to " + wide(lastMonth));
+    if (progress.log) progress.log(L"Searching the catalog for all updates of family " + std::to_wstring(family) + (pages.empty() ? L"" : L", pages that are there already: " + std::to_wstring(pages.size())));
     {
         std::vector<std::jthread> threads;
-        for (size_t i = 0; i < std::min<size_t>(12, months.size()); i++) threads.emplace_back(work);
+        for (int i = 0; i < 3; i++) threads.emplace_back(work);
         for (bool end = false; !end;) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            std::this_thread::sleep_for(milliseconds(20));
             if (progress.cancel) shared.cancel = true;
-            size_t now;
-            { std::lock_guard l(lock); now = done; }
-            if (progress.step) progress.step(L"Searching the catalog", now, months.size());
-            end = now == months.size() || shared.cancel;
+            size_t have, all;
+            { std::lock_guard l(lock); have = pages.size(), all = have + next.size() + working, end = have == all || shared.cancel; }
+            if (progress.step) progress.step(L"Searching the catalog", have, all);
         }
     }
     if (again && progress.log) progress.log(L"Pages of the catalog that were asked for again: " + std::to_wstring(again));
     progress.check();
     if (error) std::rethrow_exception(error);
-    std::ranges::sort(empty);
-    for (auto& e : empty) {
-        if (progress.log) progress.log(L"The catalog gave nothing for " + e.version + L" " + wide(e.month));
-        const auto first = firstMonthOf(family, e.version);
-        const bool ended = e.month > newest[e.version] && !first.empty() && monthOf(e.month) >= monthOf(first) + years(3);       // Microsoft supports a version for up to three years after its release, which is some months after that
-        if (odd && !ended && !(begun && e.month == lastMonth)) odd->push_back(e);
+
+    std::vector<CatalogEntry> all;
+    for (auto& [key, page] : pages) for (auto& e : page.rows) if (isWanted(e) && isFor(e, family)) all.push_back(e);
+    auto gives = [&](const CatalogMonth& m) {
+        if (progress.log) progress.log(L"The catalog gave nothing for " + m.version + L" " + wide(m.month));
+        if (odd) odd->push_back(m);
+    };
+    for (auto& v : versions) if (pages.at({v, 1}).rows.empty()) gives({v});
+    pages.clear();
+    for (auto& v : versions) {
+        const bool one = family == 19041;                 // all versions have the same updates
+        if (one && v != versions.back()) continue;
+        std::set<std::string> has;
+        for (auto& e : all) if (auto m = monthOf(e); !m.empty() && (one || std::ranges::count(e.versions, v))) has.insert(std::move(m));
+        if (has.empty()) continue;
+        const auto first = asMonth(firstMonthOf(family, one ? versions.front() : v)), ends = asMonth(firstMonthOf(family, v)) + years(3);        // Microsoft supports a version for up to three years after its release, which is some months after that
+        for (auto m = first; m <= asMonth(until); m += months(1)) {
+            char text[16];
+            snprintf(text, sizeof text, "%04d-%02u", (int)m.year(), (unsigned)m.month());
+            const bool gone = text < *has.rbegin();
+            if (!has.contains(text) && (gone || (m < ends && !(begun && m == asMonth(until))))) gives({v, text, gone});
+        }
     }
     return mergeByKb(std::move(all));
 }
@@ -380,6 +426,11 @@ std::vector<CatalogFile> filesOf(const CatalogEntry& e, Progress& progress) {
     std::wstring kb = lower(e.kb);
     std::stable_partition(files.begin(), files.end(), [&](auto& f) { return lower(f.name).find(kb) == std::wstring::npos; });
     return files;
+}
+
+size_t ownFiles(const CatalogEntry& e, const std::vector<CatalogFile>& files) {
+    const auto n = std::ranges::count_if(files, [kb = lower(e.kb)](auto& f) { return contains(lower(f.name), kb.c_str()); });
+    return n ? n : files.size();
 }
 
 void setProxy(const std::wstring& to) { std::lock_guard l(gProxyLock); gProxy = to; }

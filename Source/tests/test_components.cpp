@@ -21,7 +21,7 @@ TEST(families) {
 }
 TEST(versions) {
     CHECK(versionsOfFamily(26100).size() == 3 && versionsOfFamily(28000).size() == 1 && versionsOfFamily(1).empty());
-    CHECK((versionsOfFamily(22621) == std::vector<std::wstring>{L"22H2", L"23H2"} && versionsOfFamily(19041) == std::vector<std::wstring>{L"22H2"}));
+    CHECK((versionsOfFamily(22621) == std::vector<std::wstring>{L"22H2", L"23H2"} && versionsOfFamily(19041) == std::vector<std::wstring>{L"2004", L"20H2", L"21H1", L"21H2", L"22H2"}));
     for (uint32_t family = 19041; family < 40000; family++) for (auto& v : versionsOfFamily(family)) CHECK(!firstMonthOf(family, v).empty());      // a new version needs its first month too
     CHECK(firstMonthOf(26100, L"99H9").empty() && firstMonthOf(19041, L"22H2") != firstMonthOf(22621, L"22H2"));
     auto a = parseComponent(L"x86_n_1_10.0.26100.2_none_0123456789abcdef"), b = parseComponent(L"x86_n_1_10.0.26100.10_none_0123456789abcdef");

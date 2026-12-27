@@ -26,7 +26,7 @@ protected:
     virtual bool mayClose() { return true; }              // asked for IDCANCEL
     virtual HWND focus() { return nullptr; }
     void end(int result) { EndDialog(window_, result); }
-    void resize(bool place = false);                      // after its height may have changed
+    void resize(bool place = false, const RECT* to = nullptr);                  // after its height may have changed. to: where Windows wants it, on a screen with another scale
     int room() const;                                     // how high the window can be on its screen
     int footer(int x, int y, int w, std::initializer_list<int> buttons);       // from the right; returns what is left
 
@@ -37,6 +37,8 @@ protected:
     Panel panel_;
 
 private:
+    bool scaling_ = false;
+    HMONITOR screen_ = nullptr;                           // that its size is made for. nullptr: it is not placed yet
     static INT_PTR CALLBACK procedure(HWND, UINT, WPARAM, LPARAM);
     INT_PTR created(HWND);
 };

@@ -1,6 +1,7 @@
 // The rules of the image workflow: what the pages show and what can be done. Needs no window, so the tests can check it
 #pragma once
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -18,7 +19,7 @@ namespace forge {
 constexpr size_t kNone = (size_t)-1;
 
 // ---- What is remembered ----
-enum class VersionPart { None, Display, Build };          // in the name of the WIM. One at a time
+enum class VersionPart { None, Display };                 // in the name of the WIM
 enum class DatePart { None, MonthYear, MonthDayYear };
 struct Naming { std::wstring name = L"WinSxS"; VersionPart version = VersionPart::Display; bool edition = true; DatePart date = DatePart::MonthYear; bool operator==(const Naming&) const = default; };
 enum class Target { Share, Folder, Usb };
@@ -29,13 +30,18 @@ struct Choices {
     Target target = Target::Share; std::wstring share, folder;                 // where a WIM was copied to last
 };
 Choices loadChoices();
+// The folder of the program's own at the top of the disk, if path is one of the default folders in it. Else "": folders that the user chose keep their rights
+std::wstring ownFolderOf(const std::wstring& path);
+// Keeps those of the paths that are default folders to this user: see guardFolder. Only for the light worker, before one of them is used
+std::vector<std::wstring> guardOwn(const std::vector<std::wstring>& used, Progress&);
 bool saveChoices(const Choices&);                         // false if they cannot be written
 std::wstring settingsProblem(const Choices&);             // "" if the settings can be used
 std::string loadList(const wchar_t* name);                // a file of the settings folder; "" if there is none. Throws Error if it cannot be read: then it must not be written either
 void saveList(const wchar_t* name, std::string_view);     // it is either the old or the new one, whatever happens. Throws Error
 
 std::wstring dateText(DatePart, const SYSTEMTIME&);       // "12-26", "12-23-26"
-std::wstring wimName(const Naming&, const Edition&, const SYSTEMTIME&);        // "WinSxS_26H2_Pro_12-26.wim"
+std::wstring windowsPart(const Edition&);                 // "Win11-26H2"
+std::wstring wimName(const Naming&, const Edition&, const SYSTEMTIME&);        // "WinSxS_Win11-26H2_Pro_12-26.wim"
 std::wstring nameProblem(const std::wstring& file);       // why Windows cannot have a file of this name; "" if it can
 std::wstring folderProblem(const std::wstring& folder);   // the same for a folder with its whole path
 std::wstring cleanFolder(std::wstring typed);             // without blanks and quotes around it, and without \ at the end
@@ -96,11 +102,12 @@ std::vector<PackRow> packRows(const ImageDetails*, const std::set<std::wstring>&
 
 // ---- Download ----
 enum class FileState { None, Unverified, Verified, Damaged };
-struct OnDisk { std::wstring path; bool verified = false; };                   // a file of the downloads folder
+struct PartOf { std::wstring kb; size_t files = 1; };     // an update, and how many files it is made of
+struct OnDisk { std::wstring path; bool verified = false; std::vector<PartOf> of; };           // a file of the downloads folder. of: the updates that it is known to belong to, whatever its name
 struct FoundRow {
     CatalogEntry entry; std::wstring title, version;
     bool installed = false, older = false, listed = false, ticked = false;     // older: than what the image has. PCs on its build need it all the same. listed: it is on the list of updates to add
-    std::wstring coveredBy, path; FileState file = FileState::None;            // coveredBy: number of the newest one, which replaces this one on a PC. Not in a WIM: a PC of this build is repaired with the files of this one
+    std::wstring coveredBy, path; FileState file = FileState::None; std::vector<std::wstring> more;           // path, more: its files, if all are there. coveredBy: number of the newest one, which replaces this one on a PC. Not in a WIM: a PC of this build is repaired with the files of this one
     bool can() const { return !installed && !listed; }
 };
 std::vector<FoundRow> foundRows(const std::vector<CatalogEntry>&, const Edition&, const ImageDetails*, const std::vector<UpdateRow>& list, const std::vector<OnDisk>&);       // without those for other versions of Windows. Ticked is the default
@@ -108,11 +115,15 @@ constexpr int kDefaultMonths = 6;
 void tickDefault(std::vector<FoundRow>&);                 // all of the last months that are newer than the image and not on the list: each repairs the PCs of its own build
 enum class Show { All, NotInstalled, Downloaded };
 std::vector<size_t> shownRows(const std::vector<FoundRow>&, int months, Show, std::wstring text);              // months: from the newest that there is; 0 for all. A text looks through all, whatever the others say, also for a build such as 26100.9711
-std::wstring checkedText(const std::vector<FoundRow>&);  // how many are ticked, and what is to be done for them
-std::wstring emptyText(std::vector<CatalogMonth>, const std::wstring& version);       // of the months of this version, "" if there are none
+std::wstring checkedText(const std::vector<FoundRow>&, const std::vector<size_t>& shown);      // how many are ticked, how many of them shownRows() leaves out, and what is to be done for them
+std::wstring emptyText(const std::vector<CatalogMonth>&, const std::vector<std::wstring>& versions);           // what the catalog may still have for these versions, though it gave nothing. "" if there is nothing to say
+std::wstring goneText(const std::vector<CatalogMonth>&, const std::vector<std::wstring>& versions);            // the months that Microsoft has taken back
+std::wstring clockText(const std::string& today, const std::vector<CatalogEntry>&, uint32_t family);           // the PC's date, "2026-12-26", is before that of the newest update: it is wrong. "" if not
 std::wstring newWindowsText(const std::vector<std::wstring>& names);            // of findNewWindows()
 std::wstring binText(size_t moved, size_t gone, const std::vector<std::wstring>& stay, bool stopped, const std::wstring& error);         // what became of files that were to go to the Recycle Bin. gone: for good
 std::vector<std::wstring> supersededFiles(const std::vector<FoundRow>&);     // those that a newer one replaces, which is no preview. Never one that newer ones need, or that is on the list
+std::vector<std::wstring> listedFiles(const std::vector<UpdateRow>& now, const std::map<std::wstring, KnownList>& others, const std::wstring& but);         // on the list, and on those of the other folders. but: whose list is now
+std::vector<std::wstring> notListed(std::vector<std::wstring> files, const std::vector<UpdateRow>& list);      // the same file of the catalog can be in two folders, and KB5043080 on the list from anywhere
 
 // ---- Apply ----
 struct BuildOrder {
@@ -148,6 +159,7 @@ std::wstring whenText(int64_t fileTime, const SYSTEMTIME& now);                /
 std::wstring dayOf(const std::wstring& when);              // the same without the hour
 std::wstring lastedText(uint64_t milliseconds);           // "41 minutes"
 std::wstring shortVersion(const std::wstring&);           // "26100.10248.1.23" -> "26100.10248"
+bool isCatalogName(const std::wstring& file);             // ends with a checksum, as the catalog names its files
 std::wstring fileOf(const std::wstring& path);
 std::wstring folderOf(const std::wstring& path);
 

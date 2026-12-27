@@ -21,6 +21,7 @@ void addImage(const std::wstring& image, const std::wstring& shownAs, RepairSour
 void addEdition(Wim&, int index, const std::wstring& shownAs, RepairSource&, Progress&);          // only this one, whatever edition it is
 struct Needs { uint64_t work = 0, source = 0; };          // free space: work in %TEMP%, source in the repair source
 Needs needsOf(const std::wstring& update);               // to add this file, about
+void requireRoom(const std::wstring& work, const std::wstring& source, const Needs&);            // folders, which can be on one disk. Throws Error
 void addPackage(const std::wstring& file, RepairSource&, Progress&);
 // Script Add-Row: the line and the component list in the history, and the closing message
 void recordLoad(const std::wstring& build, const std::wstring& edition, const MoveResult&, uint64_t skipped, const std::wstring& shownAs, const std::wstring& id,

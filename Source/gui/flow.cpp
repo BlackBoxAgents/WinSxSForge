@@ -1,5 +1,6 @@
 #include "flow.h"
 #include "components.h"
+#include "folder.h"
 #include "model.h"
 #include "source.h"
 #include "wimbuild.h"
@@ -34,9 +35,9 @@ int numberFrom(const wchar_t* name, std::initializer_list<int> allowed) {      /
 
 const std::wstring kDownloads = L"Downloads";
 std::wstring defaultFolder(const std::wstring& name) {
-    wchar_t drive[8] = L"";
-    DWORD n = GetEnvironmentVariableW(L"SystemDrive", drive, 8);
-    return std::wstring(n && n < 8 ? drive : L"C:") + (name == kDownloads ? L"\\Temp" : L"") + L"\\WinSxSForge\\" + name;          // as the owner wants it
+    wchar_t drive[MAX_PATH] = L"";
+    DWORD n = GetEnvironmentVariableW(L"SystemDrive", drive, MAX_PATH);
+    return std::wstring(n && n < MAX_PATH ? drive : L"C:") + (name == kDownloads ? L"\\Temp" : L"") + L"\\WinSxSForge\\" + name;          // as the owner wants it
 }
 
 // "D:" or "\\server\share". shortcut: a disk that is mounted in a folder counts as the one around it, ask volumeOf() if that ever matters
@@ -84,7 +85,7 @@ Choices loadChoices() {
     c.downloadDays = numberFrom(L"DownloadDays", {0, 30, 90});
     if (auto parts = loadSetting(L"NameParts"); !parts.empty()) {
         auto has = [&](const wchar_t* part) { return parts.find(part) != parts.npos; };
-        c.naming = {loadSetting(L"Name"), has(L"display") ? VersionPart::Display : has(L"build") ? VersionPart::Build : VersionPart::None, has(L"edition"),
+        c.naming = {loadSetting(L"Name"), has(L"display") || has(L"build") ? VersionPart::Display : VersionPart::None, has(L"edition"),
                     has(L"mm-yy") ? DatePart::MonthYear : has(L"mm-dd-yy") ? DatePart::MonthDayYear : DatePart::None};
     }
     auto target = loadSetting(L"CopyTo");
@@ -94,9 +95,24 @@ Choices loadChoices() {
     return c;
 }
 
+std::wstring ownFolderOf(const std::wstring& path) {
+    for (auto& name : {std::wstring(L"Work"), kDownloads, std::wstring(L"WIM")}) if (same(path, defaultFolder(name))) return folderOf(path);
+    return L"";
+}
+
+std::vector<std::wstring> guardOwn(const std::vector<std::wstring>& used, Progress& progress) {
+    static std::map<std::wstring, KeptHandle> held;       // until the program ends, so that nobody can put another folder there
+    static std::vector<std::wstring> warned;              // it is said only once, when the rights are set
+    const auto old = progress.warn;
+    struct Restore { Progress& p; const decltype(p.warn)& warn; ~Restore() { p.warn = warn; } } restore{progress, old};
+    progress.warn = [&](const std::wstring& text) { warned.push_back(text); if (old) old(text); };
+    for (auto& path : used) if (auto own = ownFolderOf(path); !own.empty() && !held.contains(own)) held[own] = guardFolder(own, progress);
+    return warned;
+}
+
 bool saveChoices(const Choices& c) {
     std::wstring parts = L"name";                         // never empty: that would mean that nothing was chosen yet
-    if (c.naming.version != VersionPart::None) parts += c.naming.version == VersionPart::Display ? L",display" : L",build";
+    if (c.naming.version != VersionPart::None) parts += L",display";
     if (c.naming.edition) parts += L",edition";
     if (c.naming.date != DatePart::None) parts += c.naming.date == DatePart::MonthYear ? L",mm-yy" : L",mm-dd-yy";
     bool ok = true;
@@ -140,9 +156,14 @@ std::wstring dateText(DatePart part, const SYSTEMTIME& t) {
     return text;
 }
 
+std::wstring windowsPart(const Edition& e) {              // with Windows itself: 22H2 is a version of both
+    const auto version = versionOf(e);
+    return (e.build >= 22000 ? L"Win11" : L"Win10") + (version.empty() ? L"" : L"-" + version);
+}
+
 std::wstring wimName(const Naming& n, const Edition& e, const SYSTEMTIME& now) {
     std::wstring name;
-    for (auto& part : {trimmed(n.name), n.version == VersionPart::Display ? versionOf(e) : n.version == VersionPart::Build ? buildOf(e) : L"", n.edition ? shortEdition(e) : L"", dateText(n.date, now)})
+    for (auto& part : {trimmed(n.name), n.version == VersionPart::Display ? windowsPart(e) : L"", n.edition ? shortEdition(e) : L"", dateText(n.date, now)})
         if (!part.empty()) name += (name.empty() ? L"" : L"_") + part;
     return name + L".wim";
 }
@@ -480,7 +501,7 @@ std::vector<FoundRow> foundRows(const std::vector<CatalogEntry>& entries, const 
     auto numberOf = [](const std::wstring& kb) { return _wtoi(kb.c_str() + std::min(kb.find_first_of(L"0123456789"), kb.size())); };
     int net = 0;
     if (details) for (auto& i : details->updates) if (i.state == PackageState::Installed && i.name.starts_with(L"Package_for_DotNetRollup")) net = std::max(net, numberOf(i.kb));
-    const auto version = catalogVersionOf(edition);
+    const auto versions = catalogVersionsOf(edition);
     // Only the newest updates of 24H2 and later have a build number in their title. For the others, what the image has tells how old it is
     std::string since;
     if (details) for (auto& e : entries) if (!e.dotnet && std::ranges::any_of(details->updates, [&](auto& i) { return i.kb == e.kb && i.state == PackageState::Installed; })) since = std::max(since, e.date);
@@ -495,28 +516,50 @@ std::vector<FoundRow> foundRows(const std::vector<CatalogEntry>& entries, const 
         return next;
     };
     std::vector<FoundRow> rows;
-    static const std::wregex named(L",?( [Vv]ersion)? \\d\\dH\\d");    // all rows are for the version of the image, whatever the first title of an update names
+    static const std::wregex named(L",?( [Vv]ersion)? (\\d\\dH\\d|2004)\\b");    // all rows are for the version of the image, whatever the first title of an update names
     for (auto e : entries) {
         if (e.kb == kCheckpointKb) e.ubr = checkpointOfFamily(familyOf(edition.build));
-        if (!e.versions.empty() && !std::ranges::count(e.versions, version)) continue;
+        if (!e.versions.empty() && std::ranges::none_of(versions, [&](auto& v) { return std::ranges::count(e.versions, v) > 0; })) continue;
         FoundRow r{e, std::regex_replace(titleOf({e}), named, L""), e.ubr ? std::to_wstring(edition.build) + L"." + std::to_wstring(e.ubr) : L""};
         r.installed = (e.ubr && e.ubr == edition.spBuild) || (details && std::ranges::any_of(details->updates, [&](auto& i) { return i.kb == e.kb && i.state == PackageState::Installed; }));
         r.older = !r.installed && (e.dotnet ? numberOf(e.kb) < net : e.ubr ? e.ubr < edition.spBuild : !e.date.empty() && (below(e) <= edition.spBuild || e.date < since));
         if (ten && e.dotnet) r.title = std::regex_replace(r.title, std::wregex(L"\\.NET.*"), L".NET " + netOf(e));
         r.listed = std::ranges::any_of(list, [&](auto& u) { return u.info.kb == e.kb; });
-        for (auto& f : files) {
+        std::map<std::wstring, const OnDisk*> parts;      // by name: one can be in both folders
+        size_t made = 0;
+        for (auto& f : files) for (auto& o : f.of) if (o.kb == e.kb && o.files > 1) {
+            auto& at = parts[lower(fileOf(f.path))];
+            if (!at || (f.verified && !at->verified)) at = &f;
+            made = o.files;
+        }
+        const bool all = made && parts.size() >= made;
+        if (all) for (auto& [name, f] : parts) {
+            if (r.path.empty()) r.path = f->path, r.file = FileState::Verified;
+            else r.more.push_back(f->path);
+            if (!f->verified) r.file = FileState::Unverified;
+        }
+        bool known = false;                               // that r.path belongs to it
+        if (!all) for (auto& f : files) {
+            const auto of = std::ranges::find(f.of, e.kb, &PartOf::kb);
+            if (of != f.of.end() && of->files > 1) continue;                    // a part is not the whole
             const auto name = lower(fileOf(f.path));
-            if (name.find(lower(e.kb) + L"-") == name.npos || name.find(L"arm64") != name.npos) continue;
-            if (!f.verified && !name.ends_with(L".msu")) continue;             // a .cab of the user: the checksum of the catalog is of another file
-            const auto state = f.verified ? FileState::Verified : FileState::Unverified;
-            if (state > r.file) r.file = state, r.path = f.path;
+            if (name.find(lower(e.kb) + L"-") == name.npos || name.find(L"arm64") != name.npos || name.find(L"-x86") != name.npos) continue;
+            if (!f.verified && !name.ends_with(L".msu") && !isCatalogName(name)) continue;           // a .cab of the user: the checksum of the catalog is of another file
+            const auto state = f.verified && !made ? FileState::Verified : FileState::Unverified;                // with parts of it here the catalog has to say whether this one is all
+            if (const bool its = of != f.of.end(); std::pair(state, its) > std::pair(r.file, known)) r.file = state, r.path = f.path, known = its;
         }
         rows.push_back(std::move(r));
     }
     std::set<std::pair<bool, std::wstring>> kinds;
     for (auto& r : rows) kinds.insert({r.entry.dotnet, netOf(r.entry)});
     for (auto& kind : kinds) {
-        auto before = [&](const FoundRow& a, const FoundRow& b) { return kind.first || (!a.entry.ubr && !b.entry.ubr) ? a.entry.date < b.entry.date : a.entry.ubr < b.entry.ubr; };
+        // By the month first: not all titles have a build number, and the date can be that of a later correction. What cannot be compared is not older
+        auto before = [&](const FoundRow& a, const FoundRow& b) {
+            const auto one = monthOf(a.entry), other = monthOf(b.entry);
+            if (one != other && !(one.empty() && other.empty())) return !one.empty() && !other.empty() && one < other;
+            if (a.entry.ubr && b.entry.ubr) return a.entry.ubr < b.entry.ubr;
+            return !a.entry.date.empty() && !b.entry.date.empty() && a.entry.date < b.entry.date;
+        };
         auto isOne = [&](const FoundRow& r) { return r.entry.dotnet == kind.first && netOf(r.entry) == kind.second; };
         const FoundRow* newest = nullptr;
         for (auto& r : rows) if (isOne(r) && !r.entry.preview && (!newest || before(*newest, r))) newest = &r;
@@ -553,31 +596,58 @@ std::vector<size_t> shownRows(const std::vector<FoundRow>& rows, int months, Sho
     return shown;
 }
 
-std::wstring checkedText(const std::vector<FoundRow>& rows) {
-    size_t ticked = 0, get = 0, check = 0, ready = 0;
+std::wstring checkedText(const std::vector<FoundRow>& rows, const std::vector<size_t>& shown) {
+    size_t ticked = 0, away = 0, get = 0, check = 0, ready = 0;
     uint64_t bytes = 0;
-    for (auto& r : rows) if (r.ticked) {
+    for (size_t i = 0; i < rows.size(); i++) if (auto& r = rows[i]; r.ticked) {
         ticked++;
+        if (!std::ranges::count(shown, i)) away++;
         if (r.file == FileState::Verified) ready++;
         else if (r.file == FileState::Unverified) check++;
         else get++, bytes += r.entry.size;
     }
     if (!ticked) return L"Nothing is checked.";
     auto part = [](const wchar_t* name, size_t n) { return n ? name + std::to_wstring(n) : L""; };
-    return L"Checked: " + std::to_wstring(ticked) + part(L". To download: ", get) + (get ? L" (" + sizeText(bytes) + L")" : L"") + part(L". To verify: ", check) + part(L". Ready to add: ", ready) + L".";
+    return L"Checked: " + std::to_wstring(ticked) + (away ? L" (" + std::to_wstring(away) + L" not shown)" : L"") + part(L". To download: ", get) + (bytes ? L" (" + sizeText(bytes) + L")" : L"") + part(L". To verify: ", check) + part(L". Ready to add: ", ready) + L".";
 }
 
-std::wstring emptyText(std::vector<CatalogMonth> months, const std::wstring& version) {
-    std::erase_if(months, [&](auto& m) { return m.version != version; });
-    if (months.empty()) return L"";
-    std::ranges::sort(months);
+namespace {
+
+std::wstring monthsText(std::vector<CatalogMonth> months) {                    // "2026-08, 2026-11 to 2027-01"
+    std::ranges::sort(months, {}, &CatalogMonth::month);
     auto count = [](const CatalogMonth& m) { return std::stoi(m.month) * 12 + std::stoi(m.month.substr(5)); };
     std::wstring text;
     for (size_t i = 0, last; i < months.size(); i = last + 1) {
         for (last = i; last + 1 < months.size() && count(months[last + 1]) == count(months[last]) + 1;) last++;
         text += (i ? L", " : L"") + wide(months[i].month) + (last > i ? L" to " + wide(months[last].month) : L"");
     }
-    return L"The catalog gave nothing for " + version + L" " + text + L". Refresh asks again.";
+    return text;
+}
+
+}
+
+std::wstring emptyText(const std::vector<CatalogMonth>& all, const std::vector<std::wstring>& versions) {
+    std::wstring nothing;
+    std::vector<CatalogMonth> late;
+    for (auto& m : all) if (std::ranges::count(versions, m.version) && !m.gone) {
+        if (m.month.empty()) nothing += (nothing.empty() ? L"" : L", ") + m.version;
+        else late.push_back(m);
+    }
+    if (!late.empty()) nothing += (nothing.empty() ? L"" : L", ") + monthsText(late);
+    return nothing.empty() ? L"" : L"The catalog gave nothing for " + nothing + L". Refresh asks again.";
+}
+
+std::wstring goneText(const std::vector<CatalogMonth>& all, const std::vector<std::wstring>& versions) {
+    std::vector<CatalogMonth> gone;
+    for (auto& m : all) if (std::ranges::count(versions, m.version) && m.gone) gone.push_back(m);
+    return gone.empty() ? L"" : L"Microsoft no longer offers the updates of " + monthsText(gone) + L".";
+}
+
+std::wstring clockText(const std::string& today, const std::vector<CatalogEntry>& entries, uint32_t family) {
+    std::string newest;
+    for (auto& e : entries) newest = std::max(newest, e.date);
+    if (newest.empty()) for (auto& v : versionsOfFamily(family)) if (const auto first = firstMonthOf(family, v); newest.empty() || first < newest) newest = first;
+    return today >= newest ? L"" : L"The date of this PC, " + wide(today) + L", seems to be wrong: the catalog has updates from " + wide(newest) + L".";
 }
 
 std::wstring newWindowsText(const std::vector<std::wstring>& names) {
@@ -598,7 +668,22 @@ std::wstring binText(size_t moved, size_t gone, const std::vector<std::wstring>&
 
 std::vector<std::wstring> supersededFiles(const std::vector<FoundRow>& rows) {
     std::vector<std::wstring> files;
-    for (auto& r : rows) if (!r.coveredBy.empty() && !r.path.empty() && !r.listed) files.push_back(r.path);
+    auto filesOf = [](const FoundRow& r) { auto all = r.more; if (!r.path.empty()) all.insert(all.begin(), r.path); return all; };
+    std::vector<std::wstring> needed;                     // two updates can have a file in common
+    for (auto& r : rows) if (r.coveredBy.empty() || r.listed) std::ranges::move(filesOf(r), std::back_inserter(needed));
+    for (auto& r : rows) if (!r.coveredBy.empty() && !r.listed) for (auto& f : filesOf(r)) if (!std::ranges::count(needed, f) && !std::ranges::count(files, f)) files.push_back(f);
+    return files;
+}
+
+std::vector<std::wstring> listedFiles(const std::vector<UpdateRow>& now, const std::map<std::wstring, KnownList>& others, const std::wstring& but) {
+    std::vector<std::wstring> files;
+    for (auto& u : now) files.push_back(u.info.file);
+    for (auto& [store, known] : others) if (store != but) for (auto& u : known.list) files.push_back(u.info.file);
+    return files;
+}
+
+std::vector<std::wstring> notListed(std::vector<std::wstring> files, const std::vector<UpdateRow>& list) {
+    std::erase_if(files, [&](auto& f) { return std::ranges::any_of(list, [&](auto& u) { return same(u.info.file, f) || (isCatalogName(f) && same(fileOf(u.info.file), fileOf(f))) || (u.info.kb == kCheckpointKb && lower(fileOf(f)).find(lower(kCheckpointKb)) != std::wstring::npos); }); });
     return files;
 }
 
@@ -619,10 +704,15 @@ bool startsFresh(const std::vector<UpdateInfo>& in, const std::vector<UpdateRow>
 }
 
 std::vector<Need> spaceFor(const BuildOrder& o, uint64_t staged) {
-    uint64_t store = staged ? staged : 14ull << 30, grows = 0, unpack = 0;     // measured: Pro and Enterprise have 13 GB
-    for (auto& u : o.updates) grows += u.size * 2, unpack = std::max(unpack, u.unpack);         // as the loader asks for: needsOf()
-    std::vector<Need> needs{{o.work, (o.temp.empty() ? store : 0) + grows}};
-    std::vector<Need> later{{folderOf(o.wim), wimSpaceFor(store + grows)}};
+    uint64_t store = staged ? staged : 14ull << 30, grows = 0, more = 0, unpack = 0;             // measured: Pro and Enterprise have 13 GB
+    const bool there = !o.temp.empty() || !o.fresh.empty();                    // a folder that is made anew goes first, and its room is free then
+    for (auto& u : o.updates) {
+        const bool in = there && std::ranges::any_of(o.in, [&](auto& f) { return same(f, u.file); });        // then it is in the size of the folder
+        if (!in) more += u.size * 2;                      // as the loader asks for: needsOf()
+        if (!in || o.temp.empty()) grows += u.size * 2, unpack = std::max(unpack, u.unpack);
+    }
+    std::vector<Need> needs{{o.work, (there ? 0 : store) + grows}};
+    std::vector<Need> later{{folderOf(o.wim), wimSpaceFor(store + more)}};
     if (unpack && same(diskOf(later[0].dir), diskOf(o.unpack))) later[0].bytes = std::max(later[0].bytes, unpack);       // what was unpacked is gone before the WIM is written
     else if (unpack) later.push_back({o.unpack, unpack});
     for (auto& n : later) if (same(diskOf(n.dir), diskOf(o.work))) needs[0].bytes += n.bytes;
@@ -709,6 +799,11 @@ std::wstring shortVersion(const std::wstring& v) {        // of Windows: build a
     size_t at = v.npos;
     for (int part = _wtoi(v.c_str()) >= 10000 ? 2 : 3; part-- && (at = v.find(L'.', at + 1)) != v.npos;) {}
     return v.substr(0, at);
+}
+
+bool isCatalogName(const std::wstring& file) {
+    static const std::wregex named(L"_[0-9a-f]{40}\\.(msu|cab)$", std::regex::icase);
+    return std::regex_search(file, named);
 }
 
 std::wstring fileOf(const std::wstring& path) { return path.substr(path.rfind(L'\\') + 1); }

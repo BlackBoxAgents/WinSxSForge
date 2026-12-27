@@ -115,6 +115,14 @@ std::string copyProblem(const std::wstring& fileSystem, uint64_t bytes, uint64_t
     return text;
 }
 
+void dropLeftWims(const std::wstring& dir) {
+    WIN32_FIND_DATAW found;
+    HANDLE f = FindFirstFileW(longPath(joinPath(dir, std::wstring(L"*.wim") + kPart)).c_str(), &found);
+    if (f == INVALID_HANDLE_VALUE) return;
+    do if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) DeleteFileW(longPath(joinPath(dir, found.cFileName)).c_str()); while (FindNextFileW(f, &found));
+    FindClose(f);
+}
+
 std::wstring copyChecked(const std::wstring& file, const std::wstring& dir, Progress& progress, bool replace) {
     progress.check();
     auto target = joinPath(dir, file.substr(file.rfind(L'\\') + 1)), temp = target + kPart;

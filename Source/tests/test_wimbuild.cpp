@@ -495,6 +495,17 @@ TEST(wim_to_a_named_file) {
     CHECK(!there(file + kPart) && !there(j.wim()) && !there(j.temp()));
 }
 
+TEST(wim_with_a_long_description) {                        // wimlib 1.14.1 wrote behind its buffer from about 8100 characters on
+    auto dir = freshDir(L"wim_long_text");
+    putFile(dir + L"\\in\\a.txt", "a");
+    Progress p;
+    const std::wstring text(30000, L'x');
+    captureWim(dir + L"\\a.wim", dir + L"\\in", L"\\Windows\\WinSxS", L"name", text, p);
+    Wim wim(dir + L"\\a.wim", p);
+    CHECK_NOTHROW(wim.verify());
+    CHECK(wim.description(1) == text);
+}
+
 TEST(wim_target_before_the_work) {
     auto dir = freshDir(L"wt_target");
     CHECK_NOTHROW(requireTarget(dir + L"\\new\\a.wim", 1000));

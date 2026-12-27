@@ -306,7 +306,10 @@ WimWay buildRepairWim(RepairSource& source, Progress& progress, WimWay way) {
     std::wstring description;
     uint64_t bytes = 0;
     auto look = [&] {
-        auto now = diskTime(root);                        // before the look: what is written from here on counts as changed
+        // Before the look: what is written from here on counts as changed. What was written until now does not, so not in the same tick of the clock
+        const auto first = diskTime(root);
+        auto now = first;
+        for (int i = 0; now == first && i < 3000; i++) { Sleep(1); now = diskTime(root); }
         items = itemsOf(source.winsxs(), progress);
         names.clear();
         bytes = 0;
@@ -342,12 +345,7 @@ void requireTarget(const std::wstring& file, uint64_t bytes) {
     requireReplaceable(file);
     const auto dir = file.substr(0, file.rfind(L'\\') + 1), temp = file + kPart;
     makeDirs(dir);
-    // What a crash left, of any name: several GB each. One that is being written cannot be deleted
-    WIN32_FIND_DATAW found;
-    if (HANDLE f = FindFirstFileW(longPath(dir + L"*.wim" + kPart).c_str(), &found); f != INVALID_HANDLE_VALUE) {
-        do if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) DeleteFileW(longPath(dir + found.cFileName).c_str()); while (FindNextFileW(f, &found));
-        FindClose(f);
-    }
+    dropLeftWims(dir);
     HANDLE h = CreateFileW(longPath(temp).c_str(), GENERIC_WRITE | DELETE, 0, nullptr, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, nullptr);
     if (h == INVALID_HANDLE_VALUE) throw Error(errorText("Cannot write to", dir, GetLastError()));
     CloseHandle(h);

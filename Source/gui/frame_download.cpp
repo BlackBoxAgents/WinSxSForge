@@ -17,15 +17,17 @@ class DownloadSheet : public Sheet {
 public:
     struct Hooks {
         std::function<void(std::function<void(Progress&)>, std::function<void(std::exception_ptr)>)> run;       // the first on the thread for the network, then the other here
-        std::function<void()> stop, explore;
+        std::function<void()> stop;
+        std::function<void(std::function<void(const std::wstring&)> failed)> explore;
         std::function<std::vector<FoundRow>(const std::vector<CatalogEntry>&, const std::vector<OnDisk>&)> rows;
         std::function<bool()> detailed;                   // whether it is known which updates the image has
         Downloads dir{L""};
-        std::function<std::vector<std::wstring>()> keep;  // files on the list of updates to add
+        std::function<std::vector<std::wstring>()> keep;  // files on the lists of updates to add
+        std::function<std::vector<std::wstring>(Progress&)> made;               // files that the temporary folders were made of. On the thread for the network
         std::function<bool()> reading;                    // whether files are looked into that can still come on that list
     };
     DownloadSheet(HWND owner, const Edition& e, Hooks hooks)
-        : Sheet(owner, L"Download updates - " + e.name + L" " + versionOf(e) + L" " + e.arch + L", build " + buildOf(e), 1180), version_(catalogVersionOf(e)), windows_(windowsName(e.build) + L" " + version_), family_(familyOf(e.build)), hooks_(std::move(hooks)) {}
+        : Sheet(owner, L"Download updates - " + e.name + L" " + versionOf(e) + L" " + e.arch + L", build " + buildOf(e), 1180), versions_(catalogVersionsOf(e)), windows_(windowsName(e.build) + (versions_.size() == 1 ? L" " + versions_[0] : L"")), family_(familyOf(e.build)), hooks_(std::move(hooks)) {}
     ~DownloadSheet() override { *open_ = false; }
     std::vector<std::wstring> chosen;                     // files to add
 private:
@@ -108,7 +110,7 @@ private:
         case IDC_DL_ALL: for (int n : lines_) if (n >= 0) found_[n].ticked = found_[n].can(); touched_ = true; return showRows();
         case IDC_DL_NONE: for (auto& r : found_) r.ticked = false; touched_ = true; return showRows();
         case IDC_DL_VERIFY: return verify();
-        case IDC_DL_EXPLORE: return hooks_.explore();
+        case IDC_DL_EXPLORE: return hooks_.explore([this, open = open_](const std::wstring& why) { if (*open) say(why, Tone::Bad); });
         case IDC_DL_TWICE: return twice();
         case IDC_DL_OLD: return superseded();
         case IDC_DL_REFRESH: return find();
@@ -154,19 +156,20 @@ private:
         board_ = std::make_shared<Board>();
         say(text);
         auto files = std::make_shared<std::vector<OnDisk>>();
-        hooks_.run([files, board = board_, dir = hooks_.dir, work = std::move(work)](Progress& p) {
+        auto made = std::make_shared<std::vector<std::wstring>>();
+        hooks_.run([files, made, read = hooks_.made, board = board_, dir = hooks_.dir, work = std::move(work)](Progress& p) {
             std::exception_ptr failed;
             try { work(*board, p); }
             catch (...) { failed = std::current_exception(); }
-            try { *files = downloadsIn(dir); }
+            try { *files = downloadsIn(dir), *made = read(p); }
             catch (...) { if (!failed) failed = std::current_exception(); }
             if (failed) std::rethrow_exception(failed);
-        }, [this, files, after = std::move(after), open = open_](std::exception_ptr e) {
+        }, [this, files, made, after = std::move(after), open = open_](std::exception_ptr e) {
             if (!*open) return;
-            auto ended = [this, files, after, e] {
+            auto ended = [this, files, made, after, e] {
                 work_ = Work::None;
                 stopping_ = false;
-                files_ = *files;
+                files_ = *files, made_ = *made;
                 rebuild();
                 say(L"");
                 after(e);
@@ -188,18 +191,25 @@ private:
         auto odd = std::make_shared<std::vector<CatalogMonth>>();
         auto unknown = std::make_shared<std::vector<std::wstring>>();
         panel_.text(IDC_DL_STATE, L"Searching the Microsoft Update Catalog. This takes a few seconds...");
-        start(Work::Search, entries_.empty() ? L"" : L"Searching the Microsoft Update Catalog...", [entries, odd, unknown, until = std::string(today), family = family_](Board&, Progress& p) { *entries = findAll(family, until, p, {}, odd.get()), *unknown = findNewWindows(until.substr(0, 7), p); }, [this, entries, odd, unknown](std::exception_ptr e) {
-            empty_ = !e ? L"" : wasCancelled(e) ? L"The search was stopped." : errorOf(e) + L" Refresh tries it again.";
+        start(Work::Search, entries_.empty() ? L"" : L"Searching the Microsoft Update Catalog...", [entries, odd, unknown, kept = kept_, until = std::string(today), family = family_](Board&, Progress& p) { *entries = findAll(family, until, p, {}, odd.get(), kept.get()), *unknown = findNewWindows(until.substr(0, 7), p); }, [this, entries, odd, unknown, until = std::string(today)](std::exception_ptr e) {
+            bool wait = false;
+            try { if (e) std::rethrow_exception(e); }
+            catch (const CatalogBusy&) { wait = true; }
+            catch (...) {}
+            const auto clock = clockText(until, e ? entries_ : *entries, family_);
+            empty_ = !e ? L"" : wasCancelled(e) ? L"The search was stopped." : errorOf(e) + (wait ? L" Then press Refresh: it asks only for what is missing." : L" Refresh tries it again.") + (clock.empty() ? L"" : L" " + clock);
             if (!e) {
                 entries_ = std::move(*entries);
                 damaged_.clear();                         // the user can have replaced a file
                 rebuild();
-                auto missing = emptyText(*odd, version_);
-                if (const auto other = newWindowsText(*unknown); !other.empty()) missing += (missing.empty() ? L"" : L" ") + other;
-                missing.empty() ? say(L"Each update repairs the PCs that are on its build. Uncheck those of builds that none of your PCs has. Files are saved in " + hooks_.dir.dir + L" and verified after the download.") : say(missing, Tone::Warn);
+                std::wstring missing;
+                for (auto& text : {clock, emptyText(*odd, versions_), newWindowsText(*unknown)}) if (!text.empty()) missing += (missing.empty() ? L"" : L" ") + text;
+                const auto gone = goneText(*odd, versions_);
+                say((missing.empty() ? L"Each update repairs the PCs that are on its build. Uncheck those of builds that none of your PCs has. Files are saved in " + hooks_.dir.dir + L" and verified after the download." : missing) + (gone.empty() ? L"" : L" " + gone), missing.empty() ? Tone::Mute : Tone::Warn);
             }
             else if (!entries_.empty()) say(empty_ + L" The list is the one from before.", Tone::Bad);
             showRows();
+            if (wait) return;                             // its website would say the same
             try { if (e) std::rethrow_exception(e); }
             catch (const CatalogUnreadable& x) { if (offerCatalog(window_, wide(x.what()))) ShellExecuteW(window_, L"open", L"https://www.catalog.update.microsoft.com/", nullptr, nullptr, SW_SHOWNORMAL); }
             catch (...) {}
@@ -208,10 +218,11 @@ private:
 
     void get(Work what) {
         std::vector<Wanted> all;
-        for (auto& r : found_) if (r.ticked && (what == Work::Enqueue || r.file != FileState::Verified)) all.push_back({r.entry, r.path, r.file == FileState::Damaged});
+        for (auto& r : found_) if (r.ticked && (what == Work::Enqueue || r.file != FileState::Verified)) all.push_back({r.entry, r.path, r.file == FileState::Damaged, r.more});
         if (all.empty()) return;
         auto results = std::make_shared<std::vector<Fetched>>();
         start(what, L"", [all, results, dir = hooks_.dir](Board& board, Progress& p) { *results = fetchRows(all, dir, Fetch::Get, board, p); }, [this, what, results](std::exception_ptr e) {
+            for (auto& r : *results) for (auto& f : r.files) damaged_.erase(f);
             if (e) return sayError(e, L"Stopped. The next download goes on from here.");
             const auto failed = std::ranges::count_if(*results, [](auto& r) { return !r.why.empty(); });
             const auto first = std::ranges::find_if(*results, [](auto& r) { return !r.why.empty(); });
@@ -225,7 +236,7 @@ private:
 
     void verify() {
         std::vector<Wanted> all;
-        for (bool ticked : {true, false}) if (all.empty()) for (auto& r : found_) if (!r.path.empty() && (r.ticked || !ticked)) all.push_back({r.entry, r.path});
+        for (bool ticked : {true, false}) if (all.empty()) for (auto& r : found_) if (!r.path.empty() && (r.ticked || !ticked)) all.push_back({r.entry, r.path, false, r.more});
         if (all.empty()) return;
         auto results = std::make_shared<std::vector<Fetched>>();
         start(Work::Check, L"", [all, results, dir = hooks_.dir](Board& board, Progress& p) { *results = fetchRows(all, dir, Fetch::Check, board, p); }, [this, all, results](std::exception_ptr e) {
@@ -233,21 +244,31 @@ private:
             size_t good = 0, bad = 0;
             for (size_t i = 0; i < all.size(); i++) {
                 auto& r = (*results)[i];
-                if (r.damaged) damaged_.insert(all[i].path), bad++;
-                else if (r.why.empty()) damaged_.erase(all[i].path), good++;
+                auto of = all[i].more;
+                of.push_back(all[i].path);
+                for (auto& f : of) if (std::ranges::count(r.files, f)) damaged_.erase(f);
+                    else if (r.damaged) damaged_.insert(f);
+                if (r.damaged) bad++;
+                else if (r.why.empty()) good++;
             }
             rebuild();
             const auto unread = all.size() - good - bad;
-            std::wstring text = good || !(bad || unread) ? std::to_wstring(good) + (good == 1 ? L" file is good. " : L" files are good. ") : L"";
+            std::wstring text = good || !(bad || unread) ? std::to_wstring(good) + (good == 1 ? L" update is good. " : L" updates are good. ") : L"";
             if (bad) text += std::to_wstring(bad) + (bad == 1 ? L" is damaged: check it and press Download to replace it." : L" are damaged: check them and press Download to replace them.") + std::wstring(unread ? L" " : L"");
             if (unread) text += std::to_wstring(unread) + L" could not be verified. Point at the row to read why.";
             say(text, bad || unread ? Tone::Bad : Tone::Good);
         });
     }
 
+    std::vector<std::wstring> keep() const {
+        auto all = hooks_.keep();
+        all.insert(all.end(), made_.begin(), made_.end());
+        return all;
+    }
+
     void twice() {
         auto files = std::make_shared<std::vector<std::wstring>>();
-        start(Work::Compare, L"Looking for files with the same content...", [files, dir = hooks_.dir, keep = hooks_.keep()](Board&, Progress& p) { *files = duplicatesIn(dir, keep, p); }, [this, files](std::exception_ptr e) {
+        start(Work::Compare, L"Looking for files with the same content...", [files, dir = hooks_.dir, keep = keep()](Board&, Progress& p) { *files = duplicatesIn(dir, keep, p); }, [this, files](std::exception_ptr e) {
             if (e) return sayError(e, L"Stopped. Nothing was deleted.");
             if (files->empty()) return say(L"There are no duplicates.");
             throwAway(*files, L"The same content stays in the folder once.");
@@ -256,7 +277,7 @@ private:
     void superseded() { throwAway(supersededFiles(found_), L"Newer updates replace them on an updated PC. But PCs that are still on one of these builds cannot be repaired completely from a new WIM without them. Keep them if you have such PCs."); }
 
     void throwAway(std::vector<std::wstring> files, const std::wstring& why) {
-        auto spare = [&] { std::erase_if(files, [keep = hooks_.keep()](auto& f) { return std::ranges::any_of(keep, [&](auto& k) { return NoCaseEqual()(k, f); }); }); };
+        auto spare = [&] { std::erase_if(files, [keep = keep()](auto& f) { return std::ranges::any_of(keep, [&](auto& k) { return NoCaseEqual()(k, f); }); }); };
         spare();
         if (files.empty() || hooks_.reading()) return say(L"Nothing was deleted.");
         std::wstring names;
@@ -288,7 +309,7 @@ private:
         found_ = hooks_.rows(entries_, files_);
         for (auto& r : found_) {
             if (touched_) r.ticked = r.can() && ticked_.contains(r.entry.kb);
-            if (r.file == FileState::Unverified && damaged_.contains(r.path)) r.file = FileState::Damaged;
+            if (r.file == FileState::Unverified && (damaged_.contains(r.path) || std::ranges::any_of(r.more, [&](auto& f) { return damaged_.contains(f); }))) r.file = FileState::Damaged;
         }
     }
 
@@ -297,7 +318,7 @@ private:
         const auto tone = r.can() ? Tone::Ink : Tone::Mute;
         GridRow g{r.title};
         g.indent = 24, g.tone = tone, g.tick = r.ticked, g.fixed = busy || !r.can();
-        g.after = r.listed ? L"- on the list" : r.installed ? L"" : r.older ? L"- older than the image" : r.coveredBy.empty() ? L"" : L"- superseded";
+        g.after = r.listed ? L"- on the list" : r.installed ? L"" : r.older ? L"- older than the image" : L"";
         g.tip = r.title;
         if (r.listed) g.tip += L"\nIt is on the list of updates to add.";
         else if (!r.installed && r.older) g.tip += L"\nThe image has a newer one. To repair a PC that is still on this build, the WIM needs the files of this one.";
@@ -305,14 +326,14 @@ private:
         else if (!r.coveredBy.empty()) g.tip += L"\n" + r.coveredBy + L" replaces it on a PC that is updated. To repair a PC that is still on this build, the WIM needs the files of this one.";
         const std::pair<Mark, const wchar_t*> files[] = {{Mark::None_, L"Not downloaded"}, {Mark::Question, L"Downloaded, not verified"}, {Mark::Good, L"Downloaded and verified"}, {Mark::Bad, L"Damaged. Download it again"}};
         auto state = r.file;
-        GridCell place{r.path.empty() ? L"" : fileOf(r.path), Tone::Mute};
+        GridCell place{r.path.empty() ? L"" : fileOf(r.path) + (r.more.empty() ? L"" : L" and " + std::to_wstring(r.more.size()) + L" more"), Tone::Mute};
         if (auto p = all.find(r.entry.kb); busy && p != all.end() && p->second.stage == Stage::Done) state = FileState::Verified, place.text = L"Verified";       // the folder is only read when all have ended
         else if (p != all.end() && (p->second.stage == Stage::Failed || (busy && p->second.stage < Stage::Done))) {
             auto text = barText(p->second);
             place = {text.first, Tone::Ink, Mark::None, p->second.total ? (int)(std::min(p->second.done, p->second.total) * 1000.0 / p->second.total) : 0, text.second, p->second.stage == Stage::Failed};
             if (place.failed) g.tip += L"\n" + p->second.why;
         }
-        g.cells = {{r.entry.kb, tone}, {wide(r.entry.date).substr(width_ < 700 && r.entry.date.size() == 10 ? 5 : 0), Tone::Mute}, {r.version, tone}, r.installed ? GridCell{L"Already in the image", Tone::Mute, Mark::Tick} : GridCell{}, {files[(int)state].second, Tone::Mute, files[(int)state].first}, std::move(place), {r.entry.size ? sizeText(r.entry.size) : L"", tone}};
+        g.cells = {{r.entry.kb, tone}, {wide(r.entry.date).substr(width_ < 700 && r.entry.date.size() == 10 ? 5 : 0), Tone::Mute}, {r.version, tone}, r.installed ? GridCell{L"Already in the image", Tone::Mute, Mark::Tick} : GridCell{}, {files[(int)state].second, Tone::Mute, files[(int)state].first}, std::move(place), {r.entry.size ? sizeText(r.entry.size) : L"size not known", tone}};
         return g;
     }
 
@@ -339,7 +360,7 @@ private:
         const bool build = text.find(L'.') != text.npos && text.find_first_not_of(L"0123456789. ") == text.npos;
         if (work_ != Work::Search) p.text(IDC_DL_STATE, !found_.empty() ? std::wstring(L"No update fits these filters.") + (build ? L" The catalog has no build numbers of updates from before 22 July 2025. Search those by KB number." : L"") : !empty_.empty() ? empty_ : L"The catalog gave nothing for this Windows. Refresh asks again.");
         p.text(IDC_DL_COUNT, found_.empty() ? L"" : std::to_wstring(shown.size()) + L" of " + std::to_wstring(found_.size()) + L" updates");
-        p.text(IDC_DL_SUM, found_.empty() ? L"" : checkedText(found_));
+        p.text(IDC_DL_SUM, found_.empty() ? L"" : checkedText(found_, shown));
 
         const bool idle = work_ == Work::None, any = std::ranges::any_of(found_, &FoundRow::ticked);
         p.face(IDNO, Icon::None, idle || work_ == Work::Search ? L"Close" : L"Stop");
@@ -355,11 +376,14 @@ private:
         p.arrange();
     }
 
-    std::wstring version_, windows_, empty_;              // empty_: why the search found nothing
+    std::vector<std::wstring> versions_;                  // whose updates are for the image
+    std::wstring windows_, empty_;                        // empty_: why the search found nothing
     uint32_t family_;
     Hooks hooks_;
+    std::shared_ptr<CatalogKept> kept_ = std::make_shared<CatalogKept>();       // what a search read before it failed
     std::vector<CatalogEntry> entries_;                   // of all months, until the window closes or Refresh
     std::vector<OnDisk> files_;
+    std::vector<std::wstring> made_;                      // of hooks_.made, read together with files_
     std::vector<FoundRow> found_;
     std::set<std::wstring> damaged_, ticked_;             // paths; numbers
     std::vector<int> lines_;                              // of the list: a row of found_, or -1 for a heading
@@ -382,16 +406,18 @@ void Frame::openDownload() {
         DownloadSheet::Hooks hooks;
         hooks.run = [this](auto work, auto after) { post(Net, std::move(work), std::move(after)); };
         hooks.stop = [this] { workers_[Net]->cancel(); };
-        hooks.explore = [this] { openFolder(choices_.downloads, false); };
+        hooks.explore = [this, dir = joinPath(choices_.downloads, updatesFolder(loaded_->edition))](auto failed) { openFolder(dir, false, choices_.downloads, std::move(failed)); };
         hooks.rows = [this, here](auto& entries, auto& files) { return here() ? foundRows(entries, loaded_->edition, loaded_->details ? &*loaded_->details : nullptr, added_, files) : std::vector<FoundRow>(); };
         hooks.detailed = [this, here] { return here() && loaded_->details.has_value(); };
         hooks.dir = {joinPath(choices_.downloads, updatesFolder(loaded_->edition)), choices_.downloads};
-        hooks.keep = [this] { std::vector<std::wstring> files; for (auto& u : added_) files.push_back(u.info.file); return files; };
+        hooks.keep = [this] { return listedFiles(added_, lists_, loaded_ ? loaded_->store : L""); };
+        hooks.made = [work = choices_.work](Progress& p) { return filesInFolders(work, p); };
         hooks.reading = [this] { return looking_ > 0; };
         DownloadSheet sheet(window_, loaded_->edition, std::move(hooks));
         const bool add = sheet.run() == IDOK;
         if (jobs_[Net]) workers_[Net]->cancel();          // nobody waits for it any more
-        if (add && here()) addUpdateFiles(sheet.chosen);
+        if (!add || !here()) return;
+        if (const auto files = notListed(sheet.chosen, added_); !files.empty()) addUpdateFiles(files);         // several updates need KB5043080: it is there after the first
     });
 }
 

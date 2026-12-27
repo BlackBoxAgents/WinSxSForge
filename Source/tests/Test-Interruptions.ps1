@@ -24,7 +24,7 @@ function New-FakeUpdate([int]$Ubr) {
     $c = Get-Comp 'net' $Ubr
     [void](New-Item -ItemType Directory "$t\$Ubr.cab.src\$c")
     [IO.File]::WriteAllText("$t\$Ubr.cab.src\$c\net.dll", "net $Ubr")
-    [IO.File]::WriteAllText("$t\$Ubr.cab.src\$c.manifest", '<assembly><file name="net.dll" /></assembly>')
+    [IO.File]::WriteAllText("$t\$Ubr.cab.src\$c.manifest", ('<assembly><file name="net.dll"><hash><dsig:DigestValue>' + [Convert]::ToBase64String([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes("net $Ubr"))) + '</dsig:DigestValue></hash></file></assembly>'))
     [IO.File]::WriteAllText("$t\$Ubr.cab.src\update.mum", "<?xml version=`"1.0`"?><assembly><assemblyIdentity name=`"Package_for_DotNetRollup_481`" version=`"10.0.$Ubr.1`" processorArchitecture=`"amd64`" language=`"neutral`" /><package identifier=`"KB$Ubr`" /></assembly>")
     $ddf = '.OPTION EXPLICIT', '.Set Cabinet=on', '.Set Compress=on', '.Set MaxDiskSize=0', ".Set DiskDirectory1=`"$t`"", ".Set CabinetNameTemplate=`"$Ubr.cab`"", ".Set RptFileName=`"$t\rpt`"", ".Set InfFileName=`"$t\inf`""
     $ddf += Get-ChildItem "$t\$Ubr.cab.src" -Recurse -File | ForEach-Object { "`"$($_.FullName)`" `"$($_.FullName.Substring("$t\$Ubr.cab.src".Length + 1))`"" }
@@ -36,7 +36,7 @@ function New-FakeUpdate([int]$Ubr) {
 # Runs the program; stops it at a fault point if one is given. Returns true if it was stopped there
 function Invoke-Forge([string[]]$Arguments, [string]$StopAt) {
     $env:FORGE_STOP_AT = $StopAt
-    try { $script:out = & { $ErrorActionPreference = 'Continue'; & $cli @Arguments 2>&1 | Out-String } } finally { $env:FORGE_STOP_AT = $null }
+    try { $script:out = & { $ErrorActionPreference = 'Continue'; & $cli @Arguments -AllowUnsigned 2>&1 | Out-String } } finally { $env:FORGE_STOP_AT = $null }
     $script:code = $LASTEXITCODE
     $code -eq 99
 }

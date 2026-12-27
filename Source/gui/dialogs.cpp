@@ -77,8 +77,12 @@ INT_PTR CALLBACK Sheet::procedure(HWND window, UINT m, WPARAM w, LPARAM l) {
         }
         case WM_DPICHANGED:
             self->panel_.setDpi(LOWORD(w));
-            self->resize(false);
+            if (std::exchange(self->scaling_, true)) return TRUE;             // its new size put it back on the other screen: no second round
+            self->resize(false, (const RECT*)l);
+            if (self->panel_.dpi() != LOWORD(w)) self->resize();
+            self->scaling_ = false;
             return TRUE;
+        case WM_EXITSIZEMOVE: if (MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) != self->screen_) self->resize(); return TRUE;           // a screen of the same scale can still be narrower
         case WM_COMMAND:
             if (LOWORD(w) == IDCANCEL && HIWORD(w) == BN_CLICKED) { if (self->mayClose()) self->end(IDCANCEL); }
             else self->command(LOWORD(w), HIWORD(w));
@@ -119,20 +123,27 @@ INT_PTR Sheet::created(HWND window) {
     return TRUE;
 }
 
-static RECT screenOf(HWND window) {
+static RECT areaOf(HMONITOR monitor) {
     MONITORINFO screen{sizeof screen};
-    GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &screen);
+    GetMonitorInfoW(monitor, &screen);
     return screen.rcWork;
 }
 
-int Sheet::room() const { const auto area = screenOf(owner_); return panel_.dip(area.bottom - area.top); }
+int Sheet::room() const { const auto area = areaOf(screen_ ? screen_ : MonitorFromWindow(owner_, MONITOR_DEFAULTTONEAREST)); return panel_.dip(area.bottom - area.top); }
 
-void Sheet::resize(bool place) {
-    const auto area = screenOf(owner_);
+void Sheet::resize(bool place, const RECT* to) {
+    screen_ = to ? MonitorFromRect(to, MONITOR_DEFAULTTONEAREST) : MonitorFromWindow(place ? owner_ : window_, MONITOR_DEFAULTTONEAREST);
+    const auto area = areaOf(screen_);
     width_ = std::min(full_, panel_.dip(area.right - area.left));
     const int high = panel_.px(panel_.layout(width_, 0)), wide = panel_.px(width_);
     RECT r;
     GetWindowRect(place ? owner_ : window_, &r);
+    if (to) r = *to;
+    GUITHREADINFO now{sizeof now};
+    if (to && GetGUIThreadInfo(GetCurrentThreadId(), &now) && (now.flags & GUI_INMOVESIZE)) {                 // while it is dragged it stays under the mouse
+        SetWindowPos(window_, nullptr, r.left, r.top, wide, high, SWP_NOZORDER | SWP_NOACTIVATE);
+        return panel_.arrange();
+    }
     const int x = place ? (r.left + r.right - wide) / 2 : r.left, y = place ? r.top + panel_.px(80) : r.top;
     SetWindowPos(window_, nullptr, std::clamp(x, (int)area.left, std::max((int)area.right - wide, (int)area.left)), std::clamp(y, (int)area.top, std::max((int)area.bottom - high, (int)area.top)), wide, high, SWP_NOZORDER | SWP_NOACTIVATE);
     panel_.arrange();

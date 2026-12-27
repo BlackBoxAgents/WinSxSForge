@@ -1,5 +1,6 @@
 #include "source.h"
 #include "components.h"
+#include "folder.h"
 #include "startover.h"
 #include "wimbuild.h"
 #include <windows.h>
@@ -30,22 +31,27 @@ void makeDirs(const std::wstring& dir) {
 }
 
 void removeTree(const std::wstring& dir) {
-    std::error_code ec;
-    fs::remove_all(longPath(dir), ec);
+    if (HeldFolder held(dir); held) {
+        for (auto& name : held.names()) held.remove(name);
+        return held.remove();
+    }
+    std::error_code ec;                                   // a file, a link or nothing
+    fs::remove(longPath(dir), ec);
     if (ec) fail("Cannot delete", dir, ec);
 }
 
 void removeTree(const std::wstring& dir, Progress& progress, const wchar_t* point, std::wstring_view last) {
-    if (!isLink(dir)) {
-        auto names = namesIn(dir);
-        std::erase(names, last);
-        for (size_t i = 0; i < names.size(); i++) {
-            removeTree(joinPath(dir, names[i]));
-            faultPoint(point);
-            if (progress.step) progress.step(L"Deleting", i + 1, names.size());
-        }
+    HeldFolder held(dir);
+    if (!held) return removeTree(dir);
+    auto names = held.names();
+    const bool ends = std::erase(names, last) > 0;
+    for (size_t i = 0; i < names.size(); i++) {
+        held.remove(names[i]);
+        faultPoint(point);
+        if (progress.step) progress.step(L"Deleting", i + 1, names.size());
     }
-    removeTree(dir);
+    if (ends) held.remove(std::wstring(last));
+    held.remove();
 }
 
 std::vector<std::wstring> namesIn(const std::wstring& dir) {
@@ -159,13 +165,14 @@ uint32_t RepairSource::family() const {
     return family ? family : expected;
 }
 
-FileMap RepairSource::inventory() const { return filesUnder(winsxs()); }
+FileMap RepairSource::inventory(const Progress* progress) const { return filesUnder(winsxs(), progress); }
 
-FileMap filesUnder(const std::wstring& dir) {
+FileMap filesUnder(const std::wstring& dir, const Progress* progress) {
     FileMap have;
     auto base = longPath(dir);
     std::error_code ec;
     for (fs::recursive_directory_iterator it(base, ec), end; !ec && it != end; it.increment(ec)) {
+        if (progress) progress->check();
         if (!it->is_regular_file(ec)) continue;
         auto size = it->file_size(ec);
         if (!ec) have[it->path().native().substr(base.size() + 1)] = size;
@@ -181,9 +188,11 @@ void RepairSource::newStaging() {
 
 void RepairSource::dropStaging(Progress* progress) {
     try {
-        const bool link = isLink(joinPath(root_, L"_staging")) || isLink(joinPath(root_, L"_staging\\Windows")) || isLink(staged());
-        const auto names = progress && progress->step && !link ? namesIn(staged()) : std::vector<std::wstring>();       // of an image it has 100,000 files, which takes a while
-        for (size_t i = 0; i < names.size(); i++) removeTree(joinPath(staged(), names[i])), progress->step(L"Deleting", i + 1, names.size());
+        if (progress && progress->step) {                 // of an image it has 100,000 files, which takes a while
+            const auto store = HeldFolder(joinPath(root_, L"_staging")).in(L"Windows").in(L"WinSxS");
+            const auto names = store.names();
+            for (size_t i = 0; i < names.size(); i++) store.remove(names[i]), progress->step(L"Deleting", i + 1, names.size());
+        }
         removeTree(joinPath(root_, L"_staging"));
     }
     catch (const Error&) {}
@@ -194,7 +203,7 @@ MoveResult RepairSource::moveStaged(const FileMap& files, const FileMap& have) {
     std::unordered_map<std::wstring, bool, NoCaseHash, NoCaseEqual> movedDirs;
     bool begun = false;
     auto move = [&](const std::wstring& from, const std::wstring& to, DWORD flags) {
-        if (!begun && beforeMove) beforeMove();
+        if (!begun && beforeMove) beforeMove(have);
         // Windows does not move a folder while a virus scanner reads a file in it, and hours of work hang on this
         if (DWORD error = moveFile(from, to, flags, (int)moveFor.count())) {
             if (!isInUse(error)) throw Error(errorText("Cannot move in", to, error));

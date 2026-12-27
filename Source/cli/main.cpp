@@ -8,12 +8,14 @@
 // forge_cli wim <folder> [-Update]                makes WinSxS.wim of it. -Update: takes what has not changed from the one that is there
 // forge_cli look <image or update> [family]        what the program sees in it. Only reads
 // forge_cli build <image> <index> <work> <out.wim> [updates...]   the whole way: a temporary folder in work, then the WIM
+// -AllowUnsigned, anywhere: takes updates that Microsoft did not sign. Only for tests, whose updates are fakes. The window program has nothing like it
 // FORGE_STOP_AT=<fault point>[:<n>]               for tests: the program kills itself there, the n-th time
 #include "cleanup.h"
 #include "details.h"
 #include "download.h"
 #include "images.h"
 #include "loader.h"
+#include "signature.h"
 #include "startover.h"
 #include "tempstore.h"
 #include "wimbuild.h"
@@ -221,7 +223,12 @@ static int build(int argc, wchar_t** argv) {
     say((plan.reuse ? L"Used again: " : L"Staged in ") + source->root());
     for (auto& u : plan.updates) say(L"It has " + u.edition + L" " + u.build + L" in it");
     say(std::to_wstring(plan.originals.updated) + L" updated components, " + std::to_wstring(plan.originals.lost) + L" without the original" + (fewOriginals(plan.originals) ? L": too many" : L""));
-    if (!updates.empty()) loadFiles(updates, *source, progress);
+    if (!updates.empty()) {                               // as the window does: not whole from the first file that an update moves in to the last
+        LostFiles lost;
+        source->beforeMove = [&](const FileMap& have) { markMoving(*source, have, lost); };
+        struct Whole { RepairSource& s; LostFiles& lost; Progress& p; ~Whole() { if (!s.unlisted) try { markStaged(s, true, lost, p); } catch (...) {} } } whole{*source, lost, progress};
+        loadFiles(updates, *source, progress);
+    }
     say(L"Updates are in");
     auto lines = checkStore(*source, progress);
     for (auto& line : lines) progress.warn(line);
@@ -294,6 +301,11 @@ static void stopWhereAsked() {
 int wmain(int argc, wchar_t** argv) {
     SetConsoleOutputCP(CP_UTF8);
     stopWhereAsked();
+    if (auto end = std::remove_if(argv + 1, argv + argc, [](wchar_t* a) { return !_wcsicmp(a, L"-AllowUnsigned"); }); end != argv + argc) {
+        argc = (int)(end - argv);
+        allowUnsigned = true;
+        fprintf(stderr, "-AllowUnsigned: the signatures of updates are not checked.\n");
+    }
     try {
         if (argc >= 2 && std::wstring(argv[1]) == L"search") return search(argc, argv);
         if (argc >= 2 && std::wstring(argv[1]) == L"download") return downloadKb(argc, argv);

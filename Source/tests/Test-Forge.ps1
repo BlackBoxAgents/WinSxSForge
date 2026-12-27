@@ -163,7 +163,7 @@ public static class MakeDelta {
         & $wimlib capture "$d\inner" "$d\outer\Windows11.0-KB$Ubr-x64.wim" 'x' | Out-Null
         $ssu = "amd64_stack_31bf3856ad364e35_10.0.26100.${Ubr}_none_00000000000000aa"
         New-Item -ItemType Directory "$d\ssu\$ssu" | Out-Null
-        [IO.File]::WriteAllText("$d\ssu\$ssu\stack.dll", "stack $Ubr"); [IO.File]::WriteAllText("$d\ssu\$ssu.manifest", 'm')
+        [IO.File]::WriteAllText("$d\ssu\$ssu\stack.dll", "stack $Ubr"); [IO.File]::WriteAllText("$d\ssu\$ssu.manifest", (Get-List @{ 'stack.dll' = "stack $Ubr" }))
         [IO.File]::WriteAllText("$d\ssu\update.mum", (Get-Mum "Package_for_ServicingStack_$Ubr" "26100.$Ubr.1.1"))
         New-Cab "$d\ssu" "$d\outer\SSU-26100.$Ubr-x64.cab"
         & $wimlib capture "$d\outer" $Msu 'x' --compress=none | Out-Null
@@ -202,6 +202,13 @@ public static class MakeDelta {
     }
     $monthManifests = @('app', 'whole', 'brandnew', 'serveronly', 'packed', 'regonly', 'gap' | ForEach-Object { Get-Comp $_ 3000 }) + (Get-Comp 'french' 3000 'fr-fr')
     $lists[(Get-Comp 'whole' 3000)] = Get-List @{ 'raw.txt' = 'stored whole'; 'packed.txt' = "stored packed $filler"; 'same.mof' = 'did not change' }
+    $lists[(Get-Comp 'app' 1742)] = Get-List @{ 'app.dll' = "app 1742 $filler" }
+    $lists[(Get-Comp 'app' 3000)] = Get-List @{ 'app.dll' = "app 3000 $filler"; 'sub\extra.dll' = 'app extra' }
+    $lists[(Get-Comp 'brandnew' 3000)] = Get-List @{ 'new.dll' = 'brand new' }
+    $lists[(Get-Comp 'french' 3000 'fr-fr')] = Get-List @{ 'fr.dll' = 'bonjour' }
+    $lists[(Get-Comp 'serveronly' 3000)] = Get-List @{ 'srv.dll' = "srv 3000 $filler" }
+    $lists[(Get-Comp 'packed' 3000)] = Get-List @{ 'p.dll' = 'the whole packed file' }
+    foreach ($n in 3100, 3200) { $lists[(Get-Comp 'whole' $n)] = Get-List @{ 'mark.txt' = 'FINDME-FINDME' } }
     $lists[(Get-Comp 'gap' 3000)] = Get-List @{ 'gap.mof' = 'changed, but not in the update' }
     $kit = "$t\Kit"; $patches = "$kit\26200\Patches"; New-Item -ItemType Directory $patches | Out-Null
     New-FakeMsu "$patches\a-month.msu" 3000 $month $monthManifests
@@ -245,10 +252,12 @@ public static class MakeDelta {
 
     # CABs, loose and inside a small MSU
     $c = "$t\netcab"; $net = Get-Comp 'whole' 4000; New-Item -ItemType Directory "$c\$net" | Out-Null
-    [IO.File]::WriteAllText("$c\$net\net.dll", 'net 4000'); [IO.File]::WriteAllText("$c\$net.manifest", 'm'); [IO.File]::WriteAllText("$c\update.mum", (Get-Mum 'Package_for_DotNetRollup_481' '10.0.9999.1'))
+    [IO.File]::WriteAllText("$c\$net\net.dll", 'net 4000'); [IO.File]::WriteAllText("$c\$net.manifest", (Get-List @{ 'net.dll' = 'net 4000' })); [IO.File]::WriteAllText("$c\update.mum", (Get-Mum 'Package_for_DotNetRollup_481' '10.0.9999.1'))
     New-Item -ItemType Directory "$t\smallmsu" | Out-Null
     New-Cab $c "$t\smallmsu\net.cab"; [IO.File]::WriteAllText("$t\smallmsu\info.txt", 'x')
     New-Cab "$t\smallmsu" "$t\net.msu"
+    $out = & { $ErrorActionPreference = 'Continue'; & "$PSScriptRoot\..\..\build\bin\Release\forge_cli.exe" "$t\net.msu" -Destination $rs 2>&1 | Out-String }
+    Assert ($LASTEXITCODE -and ($out -replace '\s+', ' ') -like '*no valid signature of Microsoft*' -and -not (Test-Path "$rs\$net")) 'an update that Microsoft did not sign is refused'
     & $script "$t\net.msu" -Destination $rs *>&1 | Out-Null
     Assert ((Read-Rs "$net\net.dll") -eq 'net 4000') 'CAB inside a small MSU is loaded'
 
@@ -279,7 +288,7 @@ public static class MakeDelta {
 
     # .NET numbers its components 10.0.27000.x; what counts is the Windows version the update says it is for
     $n27 = (Get-Comp 'whole' 5) -replace '26100', '27000'; $c27 = "$t\net27"; New-Item -ItemType Directory "$c27\$n27" | Out-Null
-    [IO.File]::WriteAllText("$c27\$n27\net.dll", 'net 27000'); [IO.File]::WriteAllText("$c27\$n27.manifest", 'm')
+    [IO.File]::WriteAllText("$c27\$n27\net.dll", 'net 27000'); [IO.File]::WriteAllText("$c27\$n27.manifest", (Get-List @{ 'net.dll' = 'net 27000' }))
     $mum27 = Get-Mum 'Package_for_DotNetRollup_481' '10.0.9998.1'
     [IO.File]::WriteAllText("$c27\update.mum", $mum27); New-Cab $c27 "$t\net27other.cab"
     Assert-Refuses "$t\net27other.cab" '*different Windows family*' '.NET update that does not name this Windows version is refused'
@@ -350,7 +359,7 @@ public static class MakeDelta {
     Assert (-not $LASTEXITCODE -and (Get-ChildItem $rs -Recurse -File).Count -lt $before) 'the next run cleans up'
 
     # Starting over
-    $forge = { $ErrorActionPreference = 'Continue'; & "$PSScriptRoot\..\..\build\bin\Release\forge_cli.exe" @args 2>&1 | Out-String }
+    $forge = { $ErrorActionPreference = 'Continue'; & "$PSScriptRoot\..\..\build\bin\Release\forge_cli.exe" @args -AllowUnsigned 2>&1 | Out-String }
     $before = & $listing
     $out = & $forge startover "$t\RS2" $base "$t\net.msu"
     Assert (-not $LASTEXITCODE -and $out -like "*$base*net.msu*Nothing was changed*" -and (& $listing) -eq $before) 'startover without -Yes says what it would do and changes nothing'

@@ -1,9 +1,12 @@
 #include "tempstore.h"
 #include "delta.h"
+#include "folder.h"
 #include "loader.h"
 #include <windows.h>
 #include <algorithm>
+#include <deque>
 #include <filesystem>
+#include <map>
 #include <unordered_set>
 
 namespace fs = std::filesystem;
@@ -12,12 +15,12 @@ namespace forge {
 
 namespace {
 
-const std::wstring kMarker = L"WinSxSForge.temp", kLock = L"_running.lock", kList = L"builds.csv", kBare = L"WinSxSForge.bare";
+const std::wstring kMarker = L"WinSxSForge.temp", kLock = L"_running.lock", kList = L"builds.csv", kBare = L"WinSxSForge.bare", kFiles = L"WinSxSForge.files";
 const std::string kFirstLine = "WinSxSForge temporary WinSxS. The program deletes this folder: keep nothing of your own in it.";
 using NameSet = std::unordered_set<std::wstring, NoCaseHash, NoCaseEqual>;
 constexpr int64_t kDay = 864000000000;                    // in units of a FILETIME
 
-struct Marker { std::wstring id, build, image, wim, store; bool staged = false; int64_t used = 0; };           // id: of the image, as in builds.csv
+struct Marker { std::wstring id, build, image, wim, store; bool staged = false; int64_t used = 0; std::wstring files; bool partly = false; };        // id: of the image, as in builds.csv. files: SHA-256 of kFiles, "" if there is none. partly: only known losses are in it
 
 int64_t now() {
     FILETIME t;
@@ -38,12 +41,12 @@ std::optional<Marker> readMarker(const std::wstring& folder) {
         at += start.size();
         return wide(text.substr(at, text.find('\n', at) - at));
     };
-    return Marker{get("id"), get("build"), get("image"), get("wim"), get("store"), get("staged") == L"1", _wcstoi64(get("used").c_str(), nullptr, 10)};
+    return Marker{get("id"), get("build"), get("image"), get("wim"), get("store"), get("staged") == L"1", _wcstoi64(get("used").c_str(), nullptr, 10), get("files"), get("partly") == L"1"};
 }
 
 void writeMarker(const std::wstring& folder, const Marker& m) {
     auto file = joinPath(folder, kMarker), temp = file + L".tmp";
-    writeFlushed(temp, kFirstLine + "\nid=" + utf8(m.id) + "\nbuild=" + utf8(m.build) + "\nimage=" + utf8(m.image) + "\nwim=" + utf8(m.wim) + "\nstore=" + utf8(m.store) + "\nstaged=" + (m.staged ? "1" : "0") + "\nused=" + std::to_string(m.used) + "\n");
+    writeFlushed(temp, kFirstLine + "\nid=" + utf8(m.id) + "\nbuild=" + utf8(m.build) + "\nimage=" + utf8(m.image) + "\nwim=" + utf8(m.wim) + "\nstore=" + utf8(m.store) + "\nstaged=" + (m.staged ? "1" : "0") + "\nused=" + std::to_string(m.used) + "\nfiles=" + utf8(m.files) + "\npartly=" + (m.partly ? "1" : "0") + "\n");
     if (DWORD error = moveFile(temp, file, MOVEFILE_REPLACE_EXISTING)) throw Error(errorText("Cannot write", file, error));
 }
 
@@ -82,6 +85,59 @@ std::optional<NameSet> readBare(const std::wstring& root) {
         names.insert(wide(text->substr(at, end - at)));
     }
     return names;
+}
+
+// The size and path of each file in WinSxS, written when the folder becomes whole. Returns the SHA-256 for the marker: only with that the list counts,
+// so one that is half written, or older than the last update, says nothing. "" if it could not be written: that costs only this part of checkStore
+std::wstring writeFiles(const RepairSource& source, const FileMap& files) {
+    std::string text;
+    for (auto& [path, size] : files) text += std::to_string(size) + "\t" + utf8(path) + "\n";
+    try { writeFlushed(joinPath(source.root(), kFiles), text); }
+    catch (const Error&) { return L""; }
+    faultPoint(L"files-listed");
+    return wide(sha256({reinterpret_cast<const uint8_t*>(text.data()), text.size()}));
+}
+
+// What is missing of that list or has another size. Nothing if there is no list, as up to 0.05
+LostFiles compareFiles(const RepairSource& source, const FileMap& have) {
+    LostFiles lost;
+    const auto m = readMarker(source.root());
+    const auto file = joinPath(source.root(), kFiles);
+    if (!m || m->files.empty() || !present(file)) return lost;
+    const auto data = readFile(file);
+    if (wide(sha256(data)) != m->files) return lost;
+    const std::string_view text(reinterpret_cast<const char*>(data.data()), data.size());
+    for (size_t at = 0, end; at < text.size(); at = end + 1) {
+        end = text.find('\n', at);
+        const auto tab = text.find('\t', at);
+        auto path = wide(text.substr(tab + 1, end - tab - 1));
+        const uint64_t size = strtoull(text.data() + at, nullptr, 10);
+        const auto it = have.find(path);
+        if (it == have.end()) lost[std::move(path)] = {size, std::nullopt};
+        else if (it->second != size) lost[std::move(path)] = {size, it->second};
+    }
+    return lost;
+}
+
+// One line for each folder
+std::vector<std::wstring> lostFiles(const RepairSource& source, const NameSet& folders, const NameSet& listed, const Progress& progress) {
+    std::vector<std::wstring> lines;
+    if (const auto m = readMarker(source.root()); !m || m->files.empty()) return lines;
+    struct Some { size_t count = 0; std::wstring first; void add(const std::wstring& name) { if (!count++ || name < first) first = name; } };
+    std::map<std::wstring, std::pair<Some, Some>> lost;   // folder -> missing, another size
+    for (auto& [path, sizes] : compareFiles(source, source.inventory(&progress))) {
+        const auto cut = path.find(L'\\');
+        const auto top = path.substr(0, cut), name = path.substr(cut + 1);
+        if (sizes.second) { lost[top].second.add(name); continue; }
+        if (same(top, L"Manifests") && name.size() > 9 && listed.contains(name.substr(0, name.size() - 9))) continue;           // checkStore says so
+        lost[top].first.add(name);
+    }
+    for (auto& [top, both] : lost) {
+        auto& [gone, changed] = both;
+        if (gone.count) lines.push_back(top + (!folders.contains(top) ? L": its folder is missing." : gone.count == 1 ? L": " + gone.first + L" is missing." : L": " + std::to_wstring(gone.count) + L" files are missing, such as " + gone.first + L"."));
+        if (changed.count) lines.push_back(top + (changed.count == 1 ? L": " + changed.first + L" has another size than before." : L": " + std::to_wstring(changed.count) + L" files have another size than before, such as " + changed.first + L"."));
+    }
+    return lines;
 }
 
 // Where it really is, whatever links lead there. The end of the path need not exist
@@ -160,30 +216,37 @@ void dropTemp(const std::wstring& work, const std::wstring& chosen, Progress& pr
     size_t cut = path.rfind(L'\\');
     if (cut == path.npos || !same(plain(path.substr(0, cut + 1)), parent) || same(path, parent) || !readMarker(path))
         throw Error(utf8(path) + " is not a temporary folder of this program, so it is not deleted.");
+    // The marker again, now that nobody can put another folder at this place
+    HeldFolder held(path);
+    if (held) path = held.realPath();
+    if (!held || !readMarker(path)) throw Error(utf8(path) + " is not a temporary folder of this program, so it is not deleted.");
     Lock lock(path);
-    removeTree(joinPath(path, kList));                    // first: if this is stopped, what is left is not taken for whole. Needs no space on a full disk
-    std::vector<std::wstring> all;                        // what is in the folders first, so that there is one bar for all of it
-    for (auto& name : namesIn(path)) {
+    held.remove(kList);                                   // first: if this is stopped, what is left is not taken for whole. Needs no space on a full disk
+    std::deque<HeldFolder> open;
+    std::vector<std::pair<const HeldFolder*, std::wstring>> all;               // what is in the folders first, so that there is one bar for all of it
+    for (auto& name : held.names()) {
         if (same(name, kMarker) || same(name, kLock)) continue;
-        const auto part = joinPath(path, name);
-        auto from = part;
-        for (auto sub : {L"", L"Windows", L"WinSxS"}) {   // the many folders of _staging are down there
-            if (*sub) from = joinPath(from, sub);
-            std::error_code ec;
-            if (isLink(from) || !fs::is_directory(longPath(from), ec)) { from.clear(); break; }
-            if (!same(name, L"_staging")) break;
-        }
-        if (!from.empty()) for (auto& i : namesIn(from)) all.push_back(joinPath(from, i));
-        all.push_back(part);
+        auto from = held.in(name);
+        if (same(name, L"_staging")) from = from.in(L"Windows").in(L"WinSxS");                    // its many folders are down there
+        open.push_back(std::move(from));
+        for (auto& i : open.back().names()) all.emplace_back(&open.back(), i);
+        all.emplace_back(&held, name);
     }
     for (size_t i = 0; i < all.size(); i++) {
         progress.check();
-        removeTree(all[i]);
+        if (all[i].first == &held) open.pop_front();      // the folder itself comes now. Without POSIX delete it goes only when no handle is left
+        all[i].first->remove(all[i].second);
         faultPoint(L"temp-deleting");
         if (progress.step) progress.step(L"Deleting", i + 1, all.size());
     }
     lock.close();
-    removeTree(path);                                     // the marker goes last: until then it is known as ours
+    const auto marker = readFile(joinPath(path, kMarker));
+    held.remove(kMarker);                                 // last: until then it is known as ours
+    try { held.remove(); }
+    catch (const Error&) {                                // something in it is still open. It stays known as ours, for the next try
+        try { writeFlushed(joinPath(path, kMarker), {(const char*)marker.data(), marker.size()}); } catch (const Error&) {}
+        throw;
+    }
 }
 
 namespace {
@@ -330,9 +393,9 @@ std::unique_ptr<RepairSource> stageEdition(const std::wstring& work, const Image
         source = std::make_unique<RepairSource>(path, progress);
         addEdition(open.wim(), edition.index, file.path, *source, progress);
         writeBare(*source);
-        m.staged = true;
         m.used = now();
         writeMarker(path, m);
+        markStaged(*source, true, {}, progress);
         return source;
     }
     catch (...) {
@@ -353,11 +416,48 @@ void markWimMade(RepairSource& source, const std::wstring& wim) {
     writeMarker(source.root(), *m);
 }
 
-void markStaged(RepairSource& source, bool whole) {
+void markMoving(RepairSource& source, const FileMap& have, LostFiles& lost) {
+    const auto m = readMarker(source.root());
+    if (!m || !m->staged) return;                         // not whole since an earlier move: lost is from then
+    lost = compareFiles(source, have);
+    markStaged(source, false);
+}
+
+void markStaged(RepairSource& source, bool whole, const LostFiles& lost, const Progress& progress) {
     auto m = readMarker(source.root());
     if (!m) return;                                       // an ordinary repair source
+    m->files.clear();
     m->staged = whole;
+    m->partly = false;
+    bool stopped = false, missing = false;
+    if (whole) {
+        FileMap files;
+        if (progress.step) progress.step(L"Listing the files", 0, 0);
+        try { files = source.inventory(&progress); }
+        catch (const Cancelled&) { stopped = m->partly = true; }
+        catch (const Error&) { m->partly = true; }
+        for (auto& [path, sizes] : lost) {                // unless it is there again, or the update brought it
+            WIN32_FILE_ATTRIBUTE_DATA a{};
+            std::optional<uint64_t> size;
+            if (GetFileAttributesExW(longPath(joinPath(source.winsxs(), path)).c_str(), GetFileExInfoStandard, &a)) size = (uint64_t)a.nFileSizeHigh << 32 | a.nFileSizeLow;
+            if (size == sizes.second) files[path] = sizes.first, missing = true;
+        }
+        if (!files.empty()) m->files = writeFiles(source, files);
+        if (m->files.empty() && missing) throw Error("Files are missing in " + utf8(source.root()) + ", and which ones could not be written down. It will be staged again.");
+    }
     writeMarker(source.root(), *m);
+    if (stopped) throw Cancelled{};
+}
+
+void completeList(RepairSource& source, const Progress& progress) {
+    const auto m = readMarker(source.root());
+    if (!m || !m->staged || (!m->files.empty() && !m->partly)) return;
+    LostFiles lost;
+    if (m->partly && !m->files.empty()) {                 // not whole while the known losses go from one list to the other
+        if (progress.step) progress.step(L"Listing the files", 0, 0);
+        markMoving(source, source.inventory(&progress), lost);
+    }
+    markStaged(source, true, lost, progress);
 }
 
 std::vector<std::wstring> checkStore(RepairSource& source, Progress& progress) {
@@ -389,7 +489,9 @@ std::vector<std::wstring> checkStore(RepairSource& source, Progress& progress) {
         else if (!m->files.empty()) problems[i] = without[i] + L": its folder is missing.";
     });
     for (auto& p : problems) if (!p.empty()) lines.push_back(std::move(p));
+    for (auto& l : lostFiles(source, folders, listed, progress)) lines.push_back(std::move(l));
     std::ranges::sort(lines);
+    lines.erase(std::ranges::unique(lines).begin(), lines.end());               // both ways can find a missing folder
     return lines;
 }
 

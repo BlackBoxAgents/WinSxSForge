@@ -3,6 +3,7 @@
 #include "frame.h"
 #include "diag.h"
 #include "dialogs.h"
+#include "folder.h"
 #include "resource.h"
 #include "version.h"
 #include <dwmapi.h>
@@ -20,8 +21,34 @@ namespace {
 
 constexpr int kTitle = 44, kFoot = 32, kCaptionButton = 46, kLeastWidth = 640, kLeastHeight = 700;
 
+// For each settings folder one window: two would write over each other's list of images. The window has it as a property, the program as a mutex
+std::wstring instanceName() {
+    auto dir = settingsDir();
+    std::ranges::transform(dir, dir.begin(), towlower);
+    const auto text = utf8(dir);
+    return L"Local\\WinSxSForge." + wide(sha256({(const uint8_t*)text.data(), text.size()}));
+}
+
 int frameHeight(HWND w) { const UINT dpi = GetDpiForWindow(w); return GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi); }
 
+}
+
+// Brings the window that is there already to the front. False: there is none. The mutex stays open until the program ends
+bool isSecondStart() {
+    const auto name = instanceName();
+    const HANDLE mutex = CreateMutexW(nullptr, FALSE, name.c_str());
+    if (!mutex && GetLastError() != ERROR_ACCESS_DENIED) return false;         // denied: it is there, and was started as administrator
+    for (const auto end = GetTickCount64() + 10000; GetTickCount64() < end; Sleep(100)) {
+        if (const auto got = mutex ? WaitForSingleObject(mutex, 0) : WAIT_TIMEOUT; got == WAIT_OBJECT_0 || got == WAIT_ABANDONED) return false;
+        // None of these calls waits for the other program, which may hang
+        for (HWND w = nullptr; (w = FindWindowExW(nullptr, w, L"WinSxSForge", nullptr)) != nullptr;) if (GetPropW(w, name.c_str())) {
+            if (IsIconic(w)) ShowWindowAsync(w, SW_RESTORE);
+            SetForegroundWindow(GetLastActivePopup(w));
+            return true;
+        }
+    }
+    MessageBoxW(nullptr, L"WinSxSForge is still starting or closing. Wait a moment, then start it again.", L"WinSxSForge", MB_ICONINFORMATION | MB_SETFOREGROUND);
+    return true;
 }
 
 std::wstring errorOf(std::exception_ptr e) {
@@ -56,6 +83,7 @@ Frame::Frame(int show) {
     SendMessageW(window_, WM_CHANGEUISTATE, MAKEWPARAM(UIS_SET, UISF_HIDEFOCUS | UISF_HIDEACCEL), 0);       // until a key is used to go around
     UpdateWindow(window_);
     SetFocus(main_.item(IDC_NAV_HOME));
+    SetPropW(window_, instanceName().c_str(), window_);   // from now on a second start finds it
 }
 
 Frame::~Frame() { for (auto& w : workers_) w.reset(); }
@@ -381,7 +409,7 @@ void Frame::command(int id, int code) {
             if (code == EN_CHANGE) copied_.clear(), showCopy();
             else saveChoices(choices_);
             return;
-        case IDC_WIM: if (int i = ComboBox_GetCurSel(copy_.item(IDC_WIM)); code == CBN_SELCHANGE && i >= 0 && i < (int)wims_.size()) wim_ = wims_[i].path, copied_.clear(), showCopy(); return;
+        case IDC_WIM: if (int i = ComboBox_GetCurSel(copy_.item(IDC_WIM)); code == CBN_SELCHANGE && i >= 0 && i < (int)wims_.size()) wim_ = wims_[i].path, copied_.clear(), lookAtWim(), showCopy(); return;
         case IDC_TO_DRIVE: if (int i = ComboBox_GetCurSel(copy_.item(IDC_TO_DRIVE)); code == CBN_SELCHANGE && i >= 0 && i < (int)drives_.size()) drive_ = drives_[i].root, copied_.clear(), showCopy(); return;
         }
         return;
@@ -426,11 +454,11 @@ void Frame::command(int id, int code) {
     case IDC_UP_OFF: return takeOff();
     case IDC_UP_RESET: added_.clear(), update_ = -1; changedOrder(); return show();
 
-    case IDC_PART_DISPLAY: case IDC_PART_BUILD: case IDC_PART_EDITION: case IDC_PART_MMYY: case IDC_PART_MMDDYY: {
+    case IDC_PART_DISPLAY: case IDC_PART_EDITION: case IDC_PART_MMYY: case IDC_PART_MMDDYY: {
         const bool on = Button_GetCheck(apply_.item(id)) == BST_CHECKED;
         auto& n = choices_.naming;
         if (id == IDC_PART_EDITION) n.edition = on;
-        else if (id == IDC_PART_DISPLAY || id == IDC_PART_BUILD) n.version = !on ? VersionPart::None : id == IDC_PART_DISPLAY ? VersionPart::Display : VersionPart::Build;
+        else if (id == IDC_PART_DISPLAY) n.version = on ? VersionPart::Display : VersionPart::None;
         else n.date = !on ? DatePart::None : id == IDC_PART_MMYY ? DatePart::MonthYear : DatePart::MonthDayYear;
         saveChoices(choices_);
         changedOrder();
@@ -474,14 +502,15 @@ void Frame::go(Page page) {
     show();
 }
 
-void Frame::openFolder(const std::wstring& path, bool select) {
+void Frame::openFolder(const std::wstring& first, bool select, const std::wstring& orElse, std::function<void(const std::wstring&)> failed) {
     // On a worker: a server that is gone would stop the window
-    post(Light, [path, select](Progress&) {
+    post(Light, [first, select, orElse](Progress&) {
+        const auto& path = orElse.empty() || present(first) ? first : orElse;
         if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) return;
         struct End { ~End() { CoUninitialize(); } } end;
         if (GetFileAttributesW(longPath(path).c_str()) == INVALID_FILE_ATTRIBUTES && GetLastError() != ERROR_ACCESS_DENIED) throw Error("This is not there: " + utf8(path));
         if (select ? !showInExplorer(path) : (INT_PTR)ShellExecuteW(nullptr, L"explore", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL) <= 32) throw Error("Explorer cannot open " + utf8(path) + ".");
-    }, [this](std::exception_ptr e) { if (e && !wasCancelled(e)) tell(L"The folder cannot be opened.", errorOf(e)); });
+    }, [this, failed = std::move(failed)](std::exception_ptr e) { if (e && !wasCancelled(e)) failed ? failed(errorOf(e)) : tell(L"The folder cannot be opened.", errorOf(e)); });
 }
 
 // ---------------------------------------------------------------- What is shown
@@ -512,6 +541,7 @@ void Frame::showFrame() {
     else if (busy_ == Busy::Copy) s = (news.step ? news.what : L"Copying") + (news.step ? part(news) : L"");
     else if (loaded_ && loaded_->staging) s = !loaded_->begun ? L"Reading the image..." : (loaded_->deleting ? L"Deleting the folder from before: " : L"Making the temporary WinSxS folder: ") + std::to_wstring((int)(loaded_->part * 100)) + L" %";
     else if (dropping_) s = L"Deleting the temporary WinSxS folder: " + std::to_wstring((int)(dropping_->part * 100)) + L" %";
+    else if (jobs_[Light] && light.step && light.what == kRights) s = L"Setting the rights of the folders, only this once:" + (light.total ? part(light) : L" " + std::to_wstring(light.done) + L" files");
     else if (planning_) s = L"Reading the image...";
     else if (looking_) s = light.step ? light.what : L"Looking into the updates...";
     else if (reading_) s = L"Reading images: " + std::to_wstring(reading_) + L" left";
@@ -618,6 +648,8 @@ void Frame::tell(const std::wstring& main, const std::wstring& more, bool good) 
     dialog([=, this] { showText(window_, main, more, good); });
 }
 
+void Frame::guard(const std::vector<std::wstring>& used, Progress& p) { workers_[Light]->inWindow([this, now = guardOwn(used, p)] { theirs_ = now; }); }
+
 void Frame::question(LPARAM l) {
     dialog([this, asked = Worker::asked(l)] { const Answer answer = !closing_ && !stopping_ ? askUser(window_, asked->question, true) : Answer::No; workers_[Heavy]->answer(*asked, answer); });
 }
@@ -656,6 +688,7 @@ void Frame::close() {
 void Frame::leave() {
     if (loaded_) takeChoices(), saveChoices(choices_);
     closing_ = true;
+    RemovePropW(window_, instanceName().c_str());         // a second start waits until this one has ended
     dialogs_.clear();
     for (auto& w : workers_) w->cancel();
     if (!jobs_[Heavy]) return (void)DestroyWindow(window_);                    // the others end behind the closed window
@@ -665,6 +698,7 @@ void Frame::leave() {
 }
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int show) {
+    if (forge::isSecondStart()) return 0;
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) return 1;
     forge::readTheme();
     forge::darkMenus();

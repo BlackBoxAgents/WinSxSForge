@@ -43,7 +43,7 @@ uint32_t familyOf(uint32_t build) {
 bool supportedFamily(uint32_t family) { return family == 19041 || family == 22621 || family >= 26100; }
 
 const std::vector<std::wstring>& versionsOfFamily(uint32_t family) {
-    static const std::vector<std::wstring> f26100{L"24H2", L"25H2", L"26H2"}, f28000{L"26H1"}, f22621{L"22H2", L"23H2"}, f19041{L"22H2"}, none;
+    static const std::vector<std::wstring> f26100{L"24H2", L"25H2", L"26H2"}, f28000{L"26H1"}, f22621{L"22H2", L"23H2"}, f19041{L"2004", L"20H2", L"21H1", L"21H2", L"22H2"}, none;
     return family == 22621 ? f22621 : family == 19041 ? f19041 : family == 26100 ? f26100 : family == 28000 ? f28000 : none;
 }
 

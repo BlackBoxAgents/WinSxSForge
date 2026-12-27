@@ -46,7 +46,9 @@ std::vector<std::wstring> dropDownloads(const std::wstring& dir, int days, const
 struct Downloads { std::wstring dir, root; Downloads(std::wstring d, std::wstring r = L"") : dir(std::move(d)), root(std::move(r)) {} };
 // The updates in both, without subfolders. The settings folder has a list of those that were verified, with the size and the time that they had
 std::vector<OnDisk> downloadsIn(const Downloads&);
-void noteVerified(const std::wstring& file, bool good, Progress&);             // never throws: without it, the file is read once more
+// hash: that of the catalog. of: an update that the file belongs to, besides those that are known; without a number there is none. Never throws: without it, the file is read once more
+void noteVerified(const std::wstring& file, bool good, Progress&, const PartOf& of = {}, const std::string& hash = "");
+std::vector<std::wstring> filesInFolders(const std::wstring& work, Progress&); // what the temporary folders were made of, also those of an earlier run. Never throws: a list that cannot be read is left out, and logged
 std::vector<std::wstring> duplicatesIn(const Downloads&, const std::vector<std::wstring>& keep, Progress&);      // whose content another file there has too. One stays, and each of keep
 
 // ---- Several updates at the same time ----
@@ -67,15 +69,16 @@ public:
 private:
     std::deque<std::pair<uint64_t, uint64_t>> seen_;
 };
-struct Wanted { CatalogEntry entry; std::wstring path; bool damaged = false; };            // path: the file that is there already, whatever its name; "" if there is none. damaged: it is known to be
+struct Wanted { CatalogEntry entry; std::wstring path; bool damaged = false; std::vector<std::wstring> more; };             // path: the file that is there already, whatever its name; "" if there is none. more: if it has several. damaged: one is known to be
 struct Fetched { std::vector<std::wstring> files; std::wstring why; bool damaged = false; };       // why: it did not work
-enum class Fetch { Get, Check };                          // Get: downloads what is not there or damaged, also files that the update needs. Check: only reads the file that is there, and deletes nothing
+enum class Fetch { Get, Check };                          // Get: downloads what is not there or damaged, also files that the update needs. Check: only reads the files that are there, and deletes nothing. Those that are good are in Fetched::files, also one that the update had before the catalog changed it
 struct Downloader { std::function<std::vector<CatalogFile>(const CatalogEntry&, Progress&)> files; std::function<std::wstring(const CatalogFile&, const std::wstring& dir, Progress&)> get; };
 // Three at a time. One that fails does not stop the others. Throws Cancelled, and Error if there is not enough space
 std::vector<Fetched> fetchRows(const std::vector<Wanted>&, const Downloads&, Fetch, Board&, Progress&, const Downloader& = {filesOf, download});
 
 struct WimFile { std::wstring path; uint64_t bytes = 0; int64_t written = 0; };
 std::vector<WimFile> wimsIn(const std::wstring& dir);     // newest first; none if it cannot be read
+std::wstring whatIsIn(const std::wstring& wim, Progress&); // what a WIM of this program says it is made of; "" if it is another one, or cannot be read
 struct Drive { std::wstring root, name; uint64_t total = 0, free = 0; };       // root "F:\"
 std::vector<Drive> usbDrives();                           // sticks, and disks on a USB cable
 std::wstring textOf(const Drive&);                        // "F:  REPAIR (58 GB, 51 GB free)"

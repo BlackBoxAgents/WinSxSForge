@@ -116,7 +116,7 @@ std::wstring shortEdition(const Edition& e) {
 }
 
 std::wstring versionOf(const Edition& e) { return e.version.empty() ? displayVersion(e.build) : e.version; }
-std::wstring catalogVersionOf(const Edition& e) { return familyOf(e.build) == 19041 ? L"22H2" : versionOf(e); }
+std::vector<std::wstring> catalogVersionsOf(const Edition& e) { return familyOf(e.build) == 19041 ? versionsOfFamily(19041) : std::vector{versionOf(e)}; }
 bool withoutUpdates(const Edition& e) { return e.spBuild <= 1; }
 std::wstring updatesFolder(const Edition& e) {
     auto arch = e.arch;

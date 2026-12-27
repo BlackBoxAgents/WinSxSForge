@@ -98,6 +98,49 @@ TEST(tasks_an_update_that_fails) {
     r = w.build();
     CHECK(r.end == BuildResult::End::Made && there(w.o.wim) && r.remarks.size() == 1 && ::has(r.remarks[0], "KB9"));
 }
+TEST(tasks_an_update_that_cannot_be_reached) {            // on a share that is away: like one that is missing
+    Bench w(L"tasks_unreachable");
+    w.stage();
+    UpdateInfo u; u.file = L"\\\\127.0.0.1\\forge_no_such_share\\kb9.cab"; u.kb = L"KB9";
+    CHECK_THROWS(present(u.file));
+    w.o.updates = {u};
+    w.add(patch());
+    w.answer = true;
+    auto r = w.build();
+    CHECK(r.end == BuildResult::End::Made && w.asked.size() == 1 && ::has(w.asked[0].more, "KB9") && r.in == std::vector<std::wstring>{patch()} && r.remarks.size() == 1 && ::has(r.remarks[0], "KB9"));
+    // It is in the folder already, so its file is not needed
+    { RepairSource s(w.o.temp, w.p); s.history().add({L"26100.9", L"KB9", L"", 1, 0, 0, L"0", u.file, L"ABC"}, {comp(L"net", 300)}); }
+    w.asked.clear();
+    r = w.build();
+    CHECK(r.end == BuildResult::End::Made && w.asked.empty() && r.remarks.empty() && r.in.size() == 2);
+}
+TEST(tasks_folder_made_anew_needs_the_files) {            // else a whole folder is deleted for one that has less
+    Bench w(L"tasks_anew");
+    const auto off = w.dir + L"\\kb300.cab", stays = w.dir + L"\\kb301.cab";
+    fs::copy_file(patch(), off), fs::copy_file(twoParts(), stays);
+    w.add(off), w.add(stays);
+    auto r = w.build();
+    CHECK(r.end == BuildResult::End::Made && r.in.size() == 2);
+    const auto temp = r.temp, taken = temp + L"\\WinSxS\\" + comp(L"other", 300);
+    w.o.fresh = temp, w.o.in = r.in, w.o.updates.erase(w.o.updates.begin());   // the first one was taken off
+    fs::rename(stays, stays + L".away");
+    putFile(temp + L"\\WinSxS\\mark", "x");
+    r = w.build();                                        // No
+    CHECK(r.end == BuildResult::End::Stopped && w.asked.size() == 1 && ::has(w.asked[0].main, "made anew") && ::has(w.asked[0].more, "KB301") && w.asked[0].retry && w.asked[0].goOn);
+    CHECK(there(temp + L"\\WinSxS\\mark") && r.temp == temp && r.in == w.o.in && r.remarks.empty());
+    w.asked.clear();
+    w.reply = [&](const Question&) { fs::rename(stays + L".away", stays); return Answer::Retry; };
+    r = w.build();
+    CHECK(r.end == BuildResult::End::Made && w.asked.size() == 1 && r.temp == temp && r.in == std::vector<std::wstring>{stays} && there(taken) && !there(temp + L"\\WinSxS\\mark"));
+    w.o.updates.push_back(w.o.updates[0]);
+    w.o.updates[0].file = off, w.o.updates[0].kb = L"KB300";
+    w.o.in = r.in;
+    w.o.fresh = temp;
+    fs::remove(off);                                      // go on without it, here and at the end
+    w.asked.clear(), w.reply = nullptr, w.answer = true;
+    r = w.build();
+    CHECK(r.end == BuildResult::End::Made && w.asked.size() == 2 && r.in == std::vector<std::wstring>{stays} && there(taken));
+}
 TEST(tasks_what_failed_is_tried_again) {                  // from the question at the end
     Bench w(L"tasks_again");
     w.stage();
@@ -129,13 +172,15 @@ static std::wstring needsCheckpoint() {
     auto a = utf8(comp(L"a", 3000));
     auto delta = withPrefix(makeDelta(kCheckpointFile, kCheckpointFile + "3000"));
     return makeCab(freshDir(L"tasks_needs"), {{"update.mum", "<?xml version=\"1.0\"?><assembly><assemblyIdentity name=\"Package_for_RollupFix\" version=\"26100.3000.1.1\" processorArchitecture=\"amd64\" language=\"neutral\" />"
-        "<package identifier=\"KB3000\" releaseType=\"Update\"></package></assembly>"}, {a + ".manifest", "<assembly><file name=\"a.dll\" /></assembly>"}, {a + "\\f\\a.dll", std::string(delta.begin(), delta.end())}});
+        "<package identifier=\"KB3000\" releaseType=\"Update\"></package></assembly>"}, {a + ".manifest", listing("a.dll", kCheckpointFile + "3000")}, {a + "\\f\\a.dll", std::string(delta.begin(), delta.end())}});
 }
 static std::wstring checkpoint() {
     auto a = utf8(comp(L"a", 1742));
     return makeCab(freshDir(L"tasks_checkpoint_cab"), {{"update.mum", "<?xml version=\"1.0\"?><assembly><assemblyIdentity name=\"Package_for_RollupFix\" version=\"26100.1742.1.1\" processorArchitecture=\"amd64\" language=\"neutral\" />"
-        "<package identifier=\"KB5043080\" releaseType=\"Update\"></package></assembly>"}, {a + ".manifest", "<assembly><file name=\"a.dll\" /></assembly>"}, {a + "\\a.dll", kCheckpointFile}});
+        "<package identifier=\"KB5043080\" releaseType=\"Update\"></package></assembly>"}, {a + ".manifest", listing("a.dll", kCheckpointFile)}, {a + "\\a.dll", kCheckpointFile}});
 }
+static std::wstring needsNothing() { return makeCab(freshDir(L"tasks_third"), {{"update.mum", "<?xml version=\"1.0\"?><assembly><assemblyIdentity name=\"Package_for_DotNetRollup\" version=\"10.0.9999.3\" processorArchitecture=\"amd64\" language=\"neutral\" />"
+    "<package identifier=\"KB302\" releaseType=\"Update\"></package></assembly>"}, {utf8(comp(L"third", 300)) + ".manifest", listing("x.dll", "x")}, {utf8(comp(L"third", 300)) + "\\x.dll", "x"}}); }
 TEST(tasks_what_came_late_completes_the_others) {         // KB5043080 goes in only at the question at the end: what was added before it has gaps until then
     Bench w(L"tasks_late_checkpoint");
     w.stage();
@@ -173,6 +218,113 @@ TEST(tasks_folder_is_not_whole_while_an_update_goes_in) { // a power cut while t
     r = w.build();
     CHECK(r.end == BuildResult::End::Made && r.temp == w.o.temp && tempFolders(w.o.work).at(0).staged);
 }
+TEST(tasks_a_lost_file_is_not_forgotten) {                // when an update goes in after it was lost, and when that build is stopped
+    Bench w(L"tasks_lost_file");
+    w.stage();
+    w.add(patch());
+    CHECK(w.build().end == BuildResult::End::Made);
+    const auto lost = w.o.temp + L"\\WinSxS\\" + comp(L"net", 300) + L"\\net.dll", other = w.o.temp + L"\\WinSxS\\" + comp(L"a", 2000) + L"\\a.dll", temp = w.o.temp;
+    fs::remove(lost), putFile(other, "damaged");
+    w.add(twoParts());
+    int listings = 0;
+    w.p.step = [&](const std::wstring& what, uint64_t, uint64_t) { if (what == L"Listing the files" && ++listings) w.p.cancel = true; };
+    auto r = w.build();                                   // a cancel while the list is written: the update is in, and the folder can be used
+    CHECK(listings == 1 && r.end == BuildResult::End::Stopped && r.temp == temp && r.in.size() == 2 && tempFolders(w.o.work).at(0).staged && w.asked.empty());
+    w.p.cancel = false, w.p.step = nullptr;
+    for (int i = 0; i < 2; i++) {                         // answered with No, so asked again
+        w.asked.clear();
+        r = w.build();
+        CHECK(r.end == BuildResult::End::Stopped && r.temp == temp && w.asked.size() == 1 && ::has(w.asked[0].more, "net.dll is missing") && ::has(w.asked[0].more, "a.dll has another size"));
+    }
+    // One is there again
+    putFile(other, "2000");
+    const auto third = w.dir + L"\\third.cab";
+    fs::copy_file(needsNothing(), third);
+    w.add(third);
+    w.asked.clear();
+    r = w.build();
+    CHECK(r.end == BuildResult::End::Stopped && w.asked.size() == 1 && ::has(w.asked[0].more, "net.dll is missing") && hasNot(w.asked[0].more, L"a.dll"));
+    putFile(lost, "net");
+    w.asked.clear();
+    CHECK(w.build().end == BuildResult::End::Made && w.asked.empty());
+}
+TEST(tasks_a_loss_that_cannot_be_written_down) {          // then no WIM is made of the folder, and it is staged again
+    enum How { Plain, CancelIt, OneFails };
+    for (auto how : {Plain, CancelIt, OneFails}) {
+        Bench w(L"tasks_loss_unwritten");
+        w.stage();
+        w.add(patch());
+        CHECK(w.build().end == BuildResult::End::Made);
+        const auto lost = w.o.temp + L"\\WinSxS\\" + comp(L"net", 300) + L"\\net.dll";
+        fs::remove(lost);
+        w.add(twoParts());
+        if (how == OneFails) {
+            UpdateInfo u; u.file = w.dir + L"\\bad.cab"; u.kb = L"KB9";
+            putFile(u.file, "rubbish");
+            w.o.updates.push_back(u);
+            w.answer = true;
+        }
+        BuildResult r;
+        {
+            Held list(w.o.temp + L"\\WinSxSForge.files");
+            if (how == CancelIt) w.p.step = [&](const std::wstring& what, uint64_t, uint64_t) { if (what == L"Listing the files") w.p.cancel = true; };
+            r = w.build();
+        }
+        const std::string text = "Files were missing in the temporary folder, so it will be staged again";
+        if (how == CancelIt) CHECK(r.end == BuildResult::End::Stopped && r.remarks.size() == 1 && ::has(r.remarks[0], text.c_str()));
+        else CHECK(r.end == BuildResult::End::Failed && ::has(r.main, text.c_str()));
+        CHECK(w.asked.size() == (how == OneFails ? 1u : 0u) && r.wim.empty() && r.temp.empty() && !tempFolders(w.o.work).at(0).staged);
+        w.p.cancel = false, w.p.step = nullptr, w.asked.clear();
+        w.o.temp.clear();                                 // as the window does then
+        if (how == OneFails) w.o.updates.pop_back();
+        r = w.build();
+        CHECK(r.end == BuildResult::End::Made && w.asked.empty() && r.remarks.empty() && there(lost));
+    }
+}
+TEST(tasks_a_folder_without_a_list_gets_one) {            // after a Cancel while it was written, or from 0.05
+    Bench w(L"tasks_list_again");
+    w.stage();
+    w.add(patch());
+    CHECK(w.build().end == BuildResult::End::Made);
+    const auto temp = w.o.temp, net = temp + L"\\WinSxS\\" + comp(L"net", 300) + L"\\net.dll", x = temp + L"\\WinSxS\\" + comp(L"other", 300) + L"\\x.dll", a = temp + L"\\WinSxS\\" + comp(L"a", 2000) + L"\\a.dll";
+    int listings = 0;
+    bool stop = true;
+    w.p.step = [&](const std::wstring& what, uint64_t, uint64_t) { if (what == L"Listing the files" && ++listings && stop) w.p.cancel = true; };
+    fs::remove(net);
+    w.add(twoParts());
+    CHECK(w.build().end == BuildResult::End::Stopped && listings == 1);
+    w.p.cancel = false;                                   // stopped again, now at the start
+    auto r = w.build();
+    CHECK(r.end == BuildResult::End::Stopped && listings == 2 && r.temp == temp && w.asked.empty() && tempFolders(w.o.work).at(0).staged);
+    w.p.cancel = false, stop = false;
+    r = w.build();
+    CHECK(listings > 2 && w.asked.size() == 1 && ::has(w.asked[0].more, "net.dll is missing") && hasNot(w.asked[0].more, L"x.dll"));
+    listings = 0, w.asked.clear();
+    fs::remove(x);
+    r = w.build();
+    CHECK(listings == 0 && w.asked.size() == 1 && ::has(w.asked[0].more, "net.dll is missing") && ::has(w.asked[0].more, "x.dll is missing"));
+    putFile(net, "net"), putFile(x, "x");
+    // 0.05 does not know the list
+    { RepairSource s(temp, w.p); }
+    const auto marker = temp + L"\\WinSxSForge.temp";
+    auto data = readFile(marker);
+    std::string text(data.begin(), data.end());
+    const auto at = text.find("files=");
+    CHECK(at != text.npos);
+    if (at == text.npos) return;
+    writeFlushed(marker, text.substr(0, at));
+    w.asked.clear();
+    r = w.build();
+    CHECK(r.end == BuildResult::End::Made && listings == 1 && w.asked.empty());
+    fs::remove(a);
+    r = w.build();
+    CHECK(r.end == BuildResult::End::Stopped && listings == 1 && w.asked.size() == 1 && ::has(w.asked[0].more, "a.dll is missing"));
+    // Made anew: only the list that comes with that
+    w.o.fresh = temp, w.o.in = r.in, w.o.temp.clear(), w.o.updates.pop_back(), listings = 0;
+    writeFlushed(marker, text.substr(0, at));
+    r = w.build();
+    CHECK(r.end == BuildResult::End::Made && r.temp == temp && there(a) && listings == 2);                 // of the image, and after the update
+}
 TEST(tasks_load_says_what_a_half_folder_had) {            // a power cut while an update went in: the folder is made anew, and its other updates are gone
     Bench w(L"tasks_half_folder");
     w.stage();
@@ -199,7 +351,10 @@ TEST(tasks_only_what_was_on_the_list_counts_as_taken_off) {
     // On no list, because its file was away when the folder was loaded
     w.o.updates.clear();
     r = w.build();
-    CHECK(r.end == BuildResult::End::Made && r.in.empty());
+    CHECK(r.end == BuildResult::End::Made && r.in.empty() && r.remarks.size() == 1 && ::has(r.remarks[0], "KB300"));               // but it is in the WIM
+    w.p.step = [&](const std::wstring& what, uint64_t, uint64_t) { if (what == L"Checking the WIM") w.p.cancel = true; };
+    r = w.build();
+    CHECK(r.end == BuildResult::End::Stopped && r.remarks.size() == 1 && ::has(r.remarks[0], "KB300"));
 }
 TEST(tasks_another_program_is_in_the_way) {
     struct Quick { std::chrono::seconds old = RepairSource::moveFor; Quick() { RepairSource::moveFor = std::chrono::seconds(0); } ~Quick() { RepairSource::moveFor = old; } } quick;
@@ -577,6 +732,17 @@ TEST(tasks_what_a_crash_left_goes) {
     Held other(w.dir + L"\\WIM\\in work.wim.forge-tmp");
     CHECK(w.build().end == BuildResult::End::Made && !there(w.dir + L"\\WIM\\last month.wim.forge-tmp") && there(w.dir + L"\\WIM\\in work.wim.forge-tmp") && there(w.dir + L"\\WIM\\mine.wim"));
 }
+TEST(tasks_copy_deletes_what_a_crash_left) {
+    Bench w(L"tasks_copy_crash");
+    const auto to = w.dir + L"\\to\\";
+    putFile(w.dir + L"\\made.wim", "wim");
+    for (auto name : {L"last month.wim.forge-tmp", L"in work.wim.forge-tmp", L"mine.wim", L"mine.forge-tmp", L"mine.wim.tmp", L"mine.wim.forge-tmp.txt"}) putFile(to + name, "x");
+    fs::create_directories(to + L"folder.wim.forge-tmp");
+    Held other(to + L"in work.wim.forge-tmp");            // of another copy that is running
+    runCopy(w.dir + L"\\made.wim", w.dir + L"\\to", w.p, [](auto&) { return true; });
+    CHECK(!there(to + L"last month.wim.forge-tmp") && there(to + L"in work.wim.forge-tmp") && there(to + L"made.wim") && there(to + L"folder.wim.forge-tmp"));
+    for (auto name : {L"mine.wim", L"mine.forge-tmp", L"mine.wim.tmp", L"mine.wim.forge-tmp.txt"}) CHECK(there(to + name));
+}
 TEST(tasks_file_that_appears_is_not_replaced) {
     Bench w(L"tasks_appears");
     w.stage();
@@ -660,6 +826,9 @@ TEST(tasks_duplicates) {
     CHECK((duplicatesIn(dir, {}, p) == std::vector<std::wstring>{dir + L"\\kb1-x64 (1).msu", dir + L"\\kb1-x64 - Copy.msu"}));
     CHECK((duplicatesIn(dir, {dir + L"\\KB1-x64 (1).msu"}, p) == std::vector<std::wstring>{dir + L"\\kb1-x64 - Copy.msu", dir + L"\\kb1-x64.msu"}));
     CHECK((duplicatesIn(dir, {dir + L"\\kb1-x64 (1).msu", dir + L"\\kb1-x64.msu"}, p) == std::vector<std::wstring>{dir + L"\\kb1-x64 - Copy.msu"}));       // each on the list stays
+    const auto real = L"kb4-x64_ec424eeaad54167700c09cf52e3b9eda1311eb41.msu";   // the name of the catalog says what it is
+    putFile(dir + L"\\kb4.msu", "a third one"); putFile(dir + L"\\" + real, "a third one");
+    CHECK(std::ranges::count(duplicatesIn(dir, {}, p), dir + L"\\kb4.msu") == 1 && std::ranges::count(duplicatesIn(dir, {}, p), dir + L"\\" + real) == 0);
     p.cancel = true;
     CHECK_THROWS_AS(duplicatesIn(dir, {}, p), Cancelled);
 }
@@ -770,6 +939,137 @@ TEST(tasks_fetch_another_kind_of_file) {
     putFile(dir + L"\\kb1-x64.cab", "of the user");
     auto r = fetchRows({wanted(L"KB1", dir + L"\\kb1-x64.cab")}, dir, Fetch::Check, board, p, net.downloader());
     CHECK(!r[0].damaged && !r[0].why.empty());            // the checksum of the .msu says nothing about it
+}
+// KB5139773 for Windows 10 is made of two files, and both have the numbers of other updates
+Downloader twoOthers(Net& net) {
+    auto d = net.downloader();
+    d.files = [](const CatalogEntry&, Progress&) { std::vector<CatalogFile> f; for (auto n : {L"windows10.0-kb11-x64-ndp481.msu", L"windows10.0-kb12-x64-ndp48.msu"}) f.push_back({L"u", n, Net::hashOf(n), ""}); return f; };
+    return d;
+}
+TEST(tasks_fetch_files_with_other_numbers) {
+    auto dir = freshDir(L"tasks_fetch_others");
+    Settings settings(L"tasks_fetch_others");
+    Progress p; Board board; Net net;
+    const auto one = dir + L"\\windows10.0-kb11-x64-ndp481.msu", two = dir + L"\\windows10.0-kb12-x64-ndp48.msu";
+    auto r = fetchRows({wanted(L"KB10")}, dir, Fetch::Get, board, p, twoOthers(net));
+    CHECK(r[0].files == (std::vector<std::wstring>{one, two}) && net.got.size() == 2);
+    CatalogEntry ten{};
+    ten.kb = L"KB10", ten.dotnet = true;
+    Edition edition;
+    edition.build = 26100;
+    auto state = [&] { return foundRows({ten}, edition, nullptr, {}, downloadsIn(dir)).at(0); };
+    CHECK(state().file == FileState::Verified && state().path == one && state().more == std::vector<std::wstring>{two});
+    CHECK(loadList(L"verified.txt").find("\tKB10/2\t" + Net::hashOf(L"windows10.0-kb12-x64-ndp48.msu")) != std::string::npos);
+    CHECK(fetchRows({wanted(L"KB10", one)}, dir, Fetch::Get, board, p, twoOthers(net))[0].files.size() == 2 && net.got.size() == 2);       // nothing again
+    putFile(two, "damaged");
+    CHECK(state().file == FileState::Unverified);
+    auto both = wanted(L"KB10", one);
+    both.more = {two};
+    r = fetchRows({both}, dir, Fetch::Check, board, p, twoOthers(net));
+    CHECK(r[0].damaged && r[0].files == std::vector<std::wstring>{one} && state().file == FileState::Unverified);      // it is still known what it is
+    both.damaged = true;
+    CHECK(fetchRows({both}, dir, Fetch::Get, board, p, twoOthers(net))[0].files == (std::vector<std::wstring>{one, two}) && net.got.size() == 3 && state().file == FileState::Verified);
+    fs::remove(two);
+    CHECK(state().file == FileState::None);
+    fetchRows({wanted(L"KB10")}, dir, Fetch::Get, board, p, twoOthers(net));
+    r = fetchRows({wanted(L"KB10", one)}, dir, Fetch::Check, board, p, twoOthers(net));      // compared with the file of its name, not with the last one
+    CHECK(r[0].why.empty() && !r[0].damaged);
+    putFile(dir + L"\\mine.msu", utf8(L"windows10.0-kb11-x64-ndp481.msu"));                 // or with the one that has its content
+    r = fetchRows({wanted(L"KB10", dir + L"\\mine.msu")}, dir, Fetch::Check, board, p, twoOthers(net));
+    CHECK(r[0].why.empty() && !r[0].damaged);
+}
+// KB10 is made of these now
+Downloader madeOf(Net& net, std::vector<std::wstring> names) {
+    auto d = net.downloader();
+    d.files = [names](const CatalogEntry&, Progress&) { std::vector<CatalogFile> f; for (auto& n : names) f.push_back({L"u", n, Net::hashOf(n), ""}); return f; };
+    return d;
+}
+TEST(tasks_fetch_update_that_was_changed) {
+    auto dir = freshDir(L"tasks_fetch_changed");
+    Settings settings(L"tasks_fetch_changed");
+    Progress p; Board board; Net net;
+    const std::wstring a = L"kb11-x64.msu", b = L"kb12-x64.msu", c = L"kb13-x64.msu", d = L"kb14-x64.msu";
+    auto at = [&](const std::wstring& n) { return dir + L"\\" + n; };
+    CatalogEntry ten{}; ten.kb = L"KB10", ten.dotnet = true;
+    Edition edition; edition.build = 26100;
+    auto state = [&] { return foundRows({ten}, edition, nullptr, {}, downloadsIn(dir)).at(0); };
+    auto all = wanted(L"KB10", at(a));
+    all.more = {at(b), at(c)};
+    fetchRows({wanted(L"KB10")}, dir, Fetch::Get, board, p, madeOf(net, {a, b, c}));
+    CHECK(state().file == FileState::Verified && state().more.size() == 2);
+    // One less
+    auto r = fetchRows({all}, dir, Fetch::Check, board, p, madeOf(net, {a, b}))[0];
+    CHECK(!r.damaged && r.why.empty() && r.files.size() == 3 && state().file == FileState::Verified && state().more == std::vector<std::wstring>{at(b)});
+    CHECK(std::ranges::all_of(downloadsIn(dir), &OnDisk::verified));           // the third one is still a good file
+    // Another one
+    fetchRows({wanted(L"KB10")}, dir, Fetch::Get, board, p, madeOf(net, {a, b, c}));
+    r = fetchRows({all}, dir, Fetch::Check, board, p, madeOf(net, {a, d}))[0];
+    CHECK(!r.damaged && r.why.find(c) != std::wstring::npos && r.why.find(L"no longer") != std::wstring::npos && state().file == FileState::None);
+    fetchRows({wanted(L"KB10")}, dir, Fetch::Get, board, p, madeOf(net, {a, d}));
+    CHECK(state().file == FileState::Verified && state().path == at(a) && state().more == std::vector<std::wstring>{at(d)});
+    // A single one with its own number
+    fetchRows({wanted(L"KB10")}, dir, Fetch::Get, board, p, madeOf(net, {L"kb10-x64.msu"}));
+    CHECK(state().file == FileState::Verified && state().path == at(L"kb10-x64.msu") && state().more.empty());
+    // What is really damaged is still said to be, and only that
+    fetchRows({wanted(L"KB10")}, dir, Fetch::Get, board, p, madeOf(net, {a, b, c}));
+    putFile(at(a), "damaged");
+    r = fetchRows({all}, dir, Fetch::Check, board, p, madeOf(net, {a, b}))[0];
+    CHECK(r.damaged && (r.files == std::vector<std::wstring>{at(b), at(c)}));
+}
+TEST(tasks_duplicate_takes_over_what_is_known) {
+    auto dir = freshDir(L"tasks_twin_knows");
+    Settings settings(L"tasks_twin_knows");
+    Progress p; Board board; Net net;
+    const auto two = dir + L"\\windows10.0-kb12-x64-ndp48.msu", mine = dir + L"\\mine.msu";
+    fetchRows({wanted(L"KB10")}, dir, Fetch::Get, board, p, twoOthers(net));
+    fs::copy_file(two, mine);
+    CHECK(duplicatesIn(dir, {mine}, p) == std::vector<std::wstring>{two});     // the user's is on the list
+    fs::remove(two);
+    for (auto& f : downloadsIn(dir)) CHECK(f.verified && f.of.size() == 1 && f.of[0].kb == L"KB10" && f.of[0].files == 2);
+    net.got.clear();
+    CHECK(fetchRows({wanted(L"KB10", mine)}, dir, Fetch::Get, board, p, twoOthers(net))[0].files.back() == mine && net.got.empty());
+}
+TEST(tasks_files_that_folders_were_made_of) {             // also in an earlier run
+    Bench w(L"tasks_made_from");
+    w.stage();
+    w.add(patch());
+    CHECK(w.build().end == BuildResult::End::Made);
+    const auto file = w.o.updates[0].file;
+    CHECK(std::ranges::count(filesInFolders(w.o.work, w.p), file) == 1);
+    { Held open(w.o.temp + L"\\builds.csv", 0); CHECK(std::ranges::count(filesInFolders(w.o.work, w.p), file) == 0); }
+    putFile(w.o.temp + L"\\builds.csv", "rubbish");
+    CHECK(std::ranges::count(filesInFolders(w.o.work, w.p), file) == 0 && filesInFolders(w.dir + L"\\none", w.p).empty() && filesInFolders(L"", w.p).empty());
+}
+TEST(tasks_fetch_good_file_of_another_update) {           // the good copy of one file is not taken for the other
+    auto dir = freshDir(L"tasks_fetch_other_good");
+    Settings settings(L"tasks_fetch_other_good");
+    Progress p; Board board; Net net;
+    const auto one = dir + L"\\windows10.0-kb11-x64-ndp481.msu";
+    putFile(one, utf8(fileOf(one)));
+    noteVerified(one, true, p);                           // as 0.05 did: without what it is
+    CHECK(downloadsIn(dir)[0].verified && loadList(L"verified.txt").find(".msu\n") != std::string::npos);
+    const auto r = fetchRows({wanted(L"KB10", one)}, dir, Fetch::Get, board, p, twoOthers(net));
+    CHECK(net.got == std::multiset<std::wstring>{L"windows10.0-kb12-x64-ndp48.msu"} && r[0].files.size() == 2 && r[0].files[0] == one);
+}
+TEST(tasks_fetch_when_the_catalog_asks_to_wait) {
+    auto dir = freshDir(L"tasks_fetch_busy");
+    Settings settings(L"tasks_fetch_busy");
+    Progress p; Board board; Net net;
+    auto d = net.downloader();
+    std::atomic<int> asked = 0;
+    d.files = [&](const CatalogEntry&, Progress&) -> std::vector<CatalogFile> { asked++; Sleep(50); throw CatalogBusy("wait"); };
+    std::vector<Wanted> all;
+    for (auto kb : {L"KB1", L"KB2", L"KB3", L"KB4", L"KB5", L"KB6", L"KB7"}) all.push_back(wanted(kb));
+    const auto r = fetchRows(all, dir, Fetch::Get, board, p, d);
+    CHECK(asked <= 3 && std::ranges::all_of(r, [](auto& x) { return x.why == L"wait"; }));
+}
+TEST(tasks_what_a_wim_is_made_of) {
+    Bench w(L"tasks_made_of");
+    w.stage();
+    w.add(patch());
+    CHECK(::has(whatIsIn(w.build().wim, w.p), "KB300") && whatIsIn(image4000(), w.p).empty());
+    putFile(w.dir + L"\\x.wim", "no WIM");
+    CHECK(whatIsIn(w.dir + L"\\x.wim", w.p).empty() && whatIsIn(w.dir + L"\\none.wim", w.p).empty());
 }
 TEST(tasks_fetch_space_for_a_damaged_file) {
     auto dir = freshDir(L"tasks_fetch_space");

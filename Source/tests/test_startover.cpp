@@ -23,7 +23,7 @@ static const std::wstring& patch300() {
     static auto f = [] {
         auto net = utf8(comp(L"net", 300));
         return makeCab(freshDir(L"startover_300"), {{"update.mum", "<?xml version=\"1.0\"?><assembly><assemblyIdentity name=\"Package_for_DotNetRollup\" version=\"10.0.9999.1\" processorArchitecture=\"amd64\" language=\"neutral\" />"
-            "<package identifier=\"KB300\" releaseType=\"Update\"></package></assembly>"}, {net + ".manifest", "<assembly><file name=\"net.dll\" /></assembly>"}, {net + "\\net.dll", "net"}});
+            "<package identifier=\"KB300\" releaseType=\"Update\"></package></assembly>"}, {net + ".manifest", listing("net.dll", "net")}, {net + "\\net.dll", "net"}});
     }();
     return f;
 }

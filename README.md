@@ -2,12 +2,12 @@
 
 WinSxSForge makes a WIM that DISM can repair Windows 11 and Windows 10 from. It takes one edition of a Windows image (ISO, WIM, ESD or SWM), adds Microsoft's updates to its `WinSxS`, and packs that into one file. It can find the updates in the Microsoft Update Catalog and download them.
 
-**This is a test build, 0.05.** Tried so far: WIMs of Windows 11 24H2 Pro with 21 updates, 25H2 Pro with one, 23H2 Pro with a monthly and a .NET update, and Windows 10 2004 Pro with a monthly and a .NET update were made from real images and checked. DISM has repaired one file on one PC from a WIM with the same layout, but not yet from a WIM of this version. Keep the source you use now until PCs of your own have been repaired from the new one.
+**This is a test build, 0.06.** Tried so far: WIMs of Windows 11 24H2 Pro with 21 updates, 25H2 Pro with one, 23H2 Pro with a monthly and a .NET update, and Windows 10 2004 Pro with a monthly and a .NET update were made from real images and checked. DISM has repaired one file on one PC from a WIM with the same layout, but not yet from a WIM of this version. Keep the source you use now until PCs of your own have been repaired from the new one.
 
 ## What you need
 
 - A PC with Windows 11 24H2 or newer, x64.
-- `WinSxSForge_Setup.exe`. It installs into Program Files, which needs an administrator, or only for you, which does not. The program itself never needs administrator rights.
+- `WinSxSForge_Setup.exe`. It installs into Program Files, which needs an administrator, or only for you, which does not. The page for another folder is only there when it installs for you, or when the installed program is outside Program Files: in a folder that every user can change, anybody could replace the program. An administrator can still name one with `/DIR="D:\Tools\WinSxSForge"`. The program itself never needs administrator rights.
 - An image of **Windows 11 22H2 or newer**, or of **Windows 10 2004 to 22H2**, x64. The PC that runs the program is another matter: it needs what the line above says. Other versions of Windows are shown in the list and cannot be loaded.
 - Best is an ISO as Microsoft has it. The program warns if an image has lost the original files that updates build on, and if it has no updates at all (a build number that ends in .1): such a WIM repairs only PCs of that first build until you add updates.
 - About 32 GB of free space for one image and two monthly updates. The program says how much it needs before it starts.
@@ -18,9 +18,9 @@ WinSxSForge makes a WIM that DISM can repair Windows 11 and Windows 10 from. It 
 1. **Home.** Press **File** for one image or **Directory** for all in a folder and its subfolders. Files that hold no Windows, such as a Linux ISO, are not added. Images are only read, never changed. Choose the edition and press **Load**. The program asks before it makes the temporary `WinSxS` folder, and a bar shows how far it is. When it is done, **Updates**, **Apply** and **Copy** come up at the left. In the images that were compared, Pro, Enterprise and Education have the same files, so one WIM is enough for them. Home and the N editions need one of their own.
 2. **Updates.** Add .msu or .cab files with **File** or **Directory**, or press **Download** (see below). Updates that the image already has are named and not added. On the right you see what is in the image. A PC is repaired with the files of the build it is on. So add the monthly update of each build that your PCs have, not only the newest.
 3. **Apply.** Choose the name and the folder, look at the notes, and press **Process**. A monthly update and the WIM took 20 to 60 minutes in the tests.
-4. **Copy**, if you want: to a network share, a folder or a USB drive. The copy is compared with the original. FAT32 cannot hold a file of 4 GB or more, so format a USB drive with NTFS or exFAT.
+4. **Copy**, if you want: to a network share, a folder or a USB drive. The copy is compared with the original. FAT32 cannot hold a file of 4 GB or more, so format a USB drive with NTFS or exFAT. If a copy was cut off, its part (`....wim.forge-tmp`) is deleted by the next copy to this folder.
 
-The name is `WinSxS_25H2_Pro_12-26.wim`: display version, edition, month and year. Each part can be left out, the build can stand in for the display version, and the date can have the day in it.
+The name is `WinSxS_Win11-25H2_Pro_12-26.wim`: Windows and its version, edition, month and year. Each part can be left out, and the date can have the day in it. The build of the image is not in it, because updates are added; what the WIM is made of is shown on the page **Copy** when you choose it.
 
 You can right-click an image to rename it, open its place, forget it or delete it. **Forget** leaves the file on the disk. **Delete** asks, then moves it to the Recycle Bin.
 
@@ -37,6 +37,12 @@ You can load another edition while one is loaded:
 
 One edition is worked on at a time. WIMs stay. Before the next build, folders that were not used for 30 days are deleted. Only folders that the program made itself are ever deleted.
 
+### Who can change the folders
+
+Windows lets every user of a PC change files in new folders at the top of a disk. So the program gives its own default folders, `C:\WinSxSForge` and `C:\Temp\WinSxSForge`, rights of their own when it first uses them: only you, administrators and Windows can change what is in them, and all users can read it. If they were there before, this is done once, at the first Load, and the bar at the bottom shows it. If you have given them rights of your own that they do not inherit, these stay. If there are files of another user in them, the result of the build says so: that user can still change them.
+
+If one of these folders belongs to another user of the PC, or `C:\Temp` is a link to another place, the program says so and does not use it. Choose folders of your own then: in **Settings**, and for the WIM on **Apply**. The program never changes the rights of folders that you choose. Look yourself who may change them.
+
 ### Files left out
 
 A monthly update holds only the difference to older files. Newer images from Microsoft are made with the old versions removed. The program gets most of those older files back from what Windows keeps to go back to them. For a few parts that is not possible: they stay at the version of the image, and the result says how many. In a test, an image of build 26100.4349 left out 17 of the 13,631 parts of KB5143899.
@@ -47,7 +53,7 @@ If that matters, start from an image of the build your PCs have.
 
 ### The download window
 
-It lists the monthly and .NET updates that the Microsoft Update Catalog has for the Windows version of the loaded image. Those of the last 6 months that the image does not have are checked, previews too. **Superseded** means only that a newer update came out: PCs that are still on that build need it. Uncheck the builds that none of your PCs has, because each monthly update is about 5 GB.
+It lists the monthly and .NET updates that the Microsoft Update Catalog has for the Windows version of the loaded image. Windows 10 2004 to 22H2 have the same updates, so all of them are listed. Those of the last 6 months that the image does not have are checked, previews too. **Superseded** means only that a newer update came out: PCs that are still on that build need it. Uncheck the builds that none of your PCs has, because each monthly update is about 5 GB.
 
 - The lists at the top choose how many months are shown, and whether all, only those that are not installed, or only those that are downloaded. The search field looks through all of them, by KB number, build (such as 26100.9711) or name. Updates from before 22 July 2025 have no build number in the catalog, so look for those by KB number.
 - **Download** downloads what is checked, three at a time, and compares each file with the checksum of the catalog. A blue question mark is a file that was not compared yet, a green tick one that is right, a red cross a damaged one.
@@ -56,14 +62,14 @@ It lists the monthly and .NET updates that the Microsoft Update Catalog has for 
 - **Delete duplicates** and **Superseded** ask first, then move files to the Recycle Bin.
 - If a download is stopped, the next one goes on from there.
 
-The catalog sometimes does not answer for some minutes. Then press **Refresh** later, or add files by hand.
+The catalog sometimes does not answer for some minutes, or asks to wait a few minutes. Then press **Refresh** later: it asks only for what is missing. Or add files by hand. Some old updates are no longer in the catalog; the window names their months.
 
 ## Repair a PC
 
 On the PC, as administrator. The page **Copy** gives you the line for your file. The `:1` at the end belongs to it:
 
 ```
-DISM /Online /Cleanup-Image /RestoreHealth /Source:"wim:\\server\share\RepairWim\WinSxS_25H2_Pro_12-26.wim:1" /LimitAccess
+DISM /Online /Cleanup-Image /RestoreHealth /Source:"wim:\\server\share\RepairWim\WinSxS_Win11-25H2_Pro_12-26.wim:1" /LimitAccess
 ```
 
 Then run `sfc /scannow`: DISM repairs the component store, and the damaged file in `System32` can stay as it was until then.
@@ -112,7 +118,7 @@ pwsh .\Source\tests\Compare-WithScript.ps1 -Files D:\install.wim, D:\patch.msu  
 
 Two folders are not in git:
 
-- `Tools`: `libwim-15.dll` and `wimlib-imagex.exe` from `wimlib-1.14.1-windows-x86_64-bin.zip` (https://wimlib.net/downloads/). `wimlib-imagex.exe` is only needed by the test scripts.
+- `Tools`: `libwim-15.dll` and `wimlib-imagex.exe` from `wimlib-1.14.4-windows-x86_64-bin.zip` (https://wimlib.net/downloads/). `wimlib-imagex.exe` is only needed by the test scripts.
 - `Source\third_party\wimlib`: `wimlib.h` from the `devel` folder of the same zip. `build.ps1` makes `libwim.lib` from the DLL.
 
 ## Licence
@@ -121,6 +127,6 @@ WinSxSForge is under the MIT licence (`LICENSE`, in the installed program `LICEN
 
 Parts that are not under it:
 
-- wimlib (`libwim-15.dll`, by Eric Biggers, https://wimlib.net) is used unchanged, as a separate DLL, under the GNU Lesser General Public License, version 3 or later. Its `COPYING.txt` leaves that choice open for Windows builds. You may replace the DLL with your own build of it. The source is at https://wimlib.net/downloads/ (`wimlib-1.14.1.tar.gz`). The licence texts of wimlib, and of libdivsufsort-lite inside it, are in `Licenses\wimlib`.
+- wimlib (`libwim-15.dll`, by Eric Biggers, https://wimlib.net) is used unchanged, as a separate DLL, under the GNU Lesser General Public License, version 3 or later. Its `COPYING.txt` leaves that choice open for Windows builds. You may replace the DLL with your own build of it. The source is at https://wimlib.net/downloads/ (`wimlib-1.14.4.tar.gz`). The licence texts of wimlib, and of libdivsufsort-lite inside it, are in `Licenses\wimlib`.
 - `UpdateCompression.dll` is Microsoft's and is not passed on: the program uses the one of the Windows it runs on.
 - The Windows files in the images and updates are Microsoft's. The program passes none of them on.

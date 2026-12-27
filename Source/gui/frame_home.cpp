@@ -275,7 +275,10 @@ void Frame::load() {
 void Frame::look(const ImageFile& file, const Edition& edition, const std::wstring& but) {
     auto plan = std::make_shared<StagePlan>();
     planning_ = true, looking_++;                         // the image has to be read to know which folder it gets
-    post(Light, [plan, file, edition, but, work = choices_.work](Progress& p) { *plan = planStage(work, file, edition, p, {L"", but}); }, [this, plan, file, edition, but, work = choices_.work](std::exception_ptr e) {
+    post(Light, [this, plan, file, edition, but, work = choices_.work, downloads = choices_.downloads](Progress& p) {
+        guard({work, downloads}, p);
+        *plan = planStage(work, file, edition, p, {L"", but});
+    }, [this, plan, file, edition, but, work = choices_.work](std::exception_ptr e) {
         planning_ = false, looking_--;
         show();
         if (wasCancelled(e)) return;
@@ -360,6 +363,7 @@ void Frame::staged(std::exception_ptr e, const Staged& result) {
         if (!lost.empty()) tell(L"The temporary folder was not complete, so it was made anew. These updates were in it and are not any more. Add them again on Updates if the WIM needs them.", lost, true);
         loaded_->bytes = result.bytes;
         status_ = result.reused ? L"Loaded. Its folder was there already and is used on, with the updates in it" : L"Loaded";
+        if (!theirs_.empty()) status_ = L"Loaded. Another user of this PC may still change files in the program's folders. The log says where";
         refreshTemps();
         return askSpace();
     }

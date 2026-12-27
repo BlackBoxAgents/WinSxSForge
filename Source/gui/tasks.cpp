@@ -2,6 +2,7 @@
 #include "copyfile.h"
 #include "download.h"
 #include "loader.h"
+#include "signature.h"
 #include "source.h"
 #include "version.h"
 #include "wimbuild.h"
@@ -12,6 +13,7 @@
 #include <map>
 #include <regex>
 #include <set>
+#include <span>
 #include <thread>
 #include <unordered_map>
 
@@ -84,9 +86,10 @@ void writeOwn(const std::vector<Own>& list) {
     saveList(kDownloads, text);
 }
 
-// The files that were verified: a line "<size>\t<time>\t<path>" for each
+// The files that were verified: a line "<size>\t<time>\t<path>\t<updates that it belongs to>\t<checksum>" for each, such as "KB5139773/2,KB5137285/1": the first is made of two files.
+// Up to 0.05 it ended after the path. A size of 0: the file is damaged, and only what it belongs to is known
 constexpr const wchar_t* kVerified = L"verified.txt";
-struct Good { uint64_t size; int64_t written; std::wstring path; };
+struct Good { uint64_t size; int64_t written; std::wstring path; std::vector<PartOf> of; std::string hash; };
 
 std::vector<Good> readGood() {
     const auto text = loadList(kVerified);
@@ -95,8 +98,14 @@ std::vector<Good> readGood() {
         const auto end = std::min(text.find('\n', at), text.size());
         const auto line = wide(std::string_view(text).substr(at, end - at));
         at = end + 1;
-        const auto one = line.find(L'\t'), two = one == line.npos ? one : line.find(L'\t', one + 1);
-        if (two != line.npos && two + 1 < line.size()) list.push_back({_wcstoui64(line.c_str(), nullptr, 10), _wcstoi64(line.c_str() + one + 1, nullptr, 10), line.substr(two + 1)});
+        std::vector<std::wstring> part;
+        for (size_t from = 0, tab; from <= line.size(); from = tab + 1) tab = std::min(line.find(L'\t', from), line.size()), part.push_back(line.substr(from, tab - from));
+        if (part.size() < 3 || part[2].empty()) continue;
+        part.resize(5);
+        Good g{_wcstoui64(part[0].c_str(), nullptr, 10), _wcstoi64(part[1].c_str(), nullptr, 10), part[2], {}, utf8(part[4])};
+        static const std::wregex update(L"(KB\\d+)/(\\d{1,3})");
+        for (std::wsregex_iterator it(part[3].begin(), part[3].end(), update), none; it != none; ++it) g.of.push_back({(*it)[1], (size_t)_wtoi((*it)[2].str().c_str())});
+        list.push_back(std::move(g));
     }
     return list;
 }
@@ -109,11 +118,28 @@ bool sizeAndTime(const std::wstring& file, uint64_t& size, int64_t& written) {
     return true;
 }
 
-bool isGood(const std::vector<Good>& list, const std::wstring& file) {
+const Good* noteOf(const std::vector<Good>& list, const std::wstring& file) {
+    const auto g = std::ranges::find_if(list, [&](auto& x) { return same(x.path, file); });
+    return g == list.end() ? nullptr : &*g;
+}
+
+bool isGood(const Good* g) {                              // since then nobody has written to it
     uint64_t size;
     int64_t written;
-    return sizeAndTime(file, size, written) && std::ranges::any_of(list, [&](auto& g) { return g.size == size && g.written == written && same(g.path, file); });
+    return g && sizeAndTime(g->path, size, written) && g->size == size && g->written == written && g->written;
 }
+
+void writeGood(const std::vector<Good>& list) {
+    std::string text;
+    for (auto& g : list) {
+        std::wstring updates;
+        for (auto& o : g.of) updates += (updates.empty() ? L"" : L",") + o.kb + L"/" + std::to_wstring(o.files);
+        text += utf8(std::to_wstring(g.size) + L"\t" + std::to_wstring(g.written) + L"\t" + g.path + (updates.empty() && g.hash.empty() ? L"" : L"\t" + updates + L"\t" + wide(g.hash)) + L"\n");
+    }
+    saveList(kVerified, text);
+}
+
+std::string hashOf(const CatalogFile& f) { return f.sha256.empty() ? f.sha1 : f.sha256; }
 
 std::vector<Good> goodOnes() {                            // none if the list cannot be read: then the files are read
     std::lock_guard lock(ownLock);
@@ -214,6 +240,12 @@ UpdatesUnder updatesUnder(const std::wstring& dir, Progress& progress) {
     return found;
 }
 
+// "" if it can be read now. A share that is away is the same as a file that is missing
+static std::wstring whyUnreadable(const std::wstring& file) {
+    try { HeldFile held(file); return L""; }
+    catch (const Error& e) { return oneLine(e); }
+}
+
 BuildResult runBuild(const BuildOrder& order, Progress& progress, const Ask& ask, const std::function<void(size_t, StepState)>& at) {
     const auto begun = GetTickCount64();
     const auto steps = stepsOf(order, 0);
@@ -230,6 +262,9 @@ BuildResult runBuild(const BuildOrder& order, Progress& progress, const Ask& ask
     auto oldWarn = progress.warn;
     auto oldStep = progress.step;
     struct Restore { Progress& p; decltype(oldWarn)& warn; decltype(oldStep)& step; ~Restore() { p.warn = warn; p.step = step; } } restore{progress, oldWarn, oldStep};
+    // The folder does not count as whole from the first file that an update moves in to the last, so that half of one is never used after a power cut
+    bool half = false;
+    LostFiles losses;
     bool adding = false;                                  // what an update leaves out is counted below, in words for this window
     progress.warn = [&](const std::wstring& text) {
         if (!adding) r.remarks.push_back(text);
@@ -254,6 +289,15 @@ BuildResult runBuild(const BuildOrder& order, Progress& progress, const Ask& ask
             if (!ask({L"There is already a file of this name. Replace it?", order.wim + L"\n\nIt stays as it is until the new one is complete and checked."})) throw Cancelled{};
             replace = true;
         }
+        // An update was taken off the list: a whole folder is deleted for one without it, so what has to go into that one must be there
+        while (order.temp.empty() && !order.fresh.empty() && !plan.reuse && same(plan.place, order.fresh)) {
+            std::wstring away;
+            for (auto& u : order.updates) if (const auto why = whyUnreadable(u.file); !why.empty()) away += lineOf(u) + L": " + why + L"\n";
+            if (away.empty()) break;
+            const auto answer = ask({L"Some updates cannot be read. Should the temporary folder be made anew without them?", away + L"\nAn update was taken off the list, so the folder from before is deleted first, with all updates that are in it.", true, true});
+            if (answer.kind == Answer::No) throw Cancelled{};
+            if (answer.kind == Answer::Yes) break;
+        }
 
         begin(0);
         if (order.temp.empty()) {
@@ -268,24 +312,24 @@ BuildResult runBuild(const BuildOrder& order, Progress& progress, const Ask& ask
             r.temp = source->root();
             if (!lost.empty()) r.remarks.push_back(L"The temporary folder was made anew. These updates were in it and are not any more, because they are not on the list: " + lost + L". Add their files if the WIM needs them.");
             lost.clear();
-            std::wstring more;
-            for (auto& u : plan.updates) if (std::ranges::none_of(order.updates, [&](auto& o) { return same(o.file, u.source) || (!o.kb.empty() && o.kb == u.edition); })) more += (more.empty() ? L"" : L", ") + (u.edition.empty() ? fileOf(u.source) : u.edition);
-            if (!more.empty()) r.remarks.push_back(L"The temporary folder had these updates in it already, so they are in the WIM too: " + more);
         }
         else source = std::make_unique<RepairSource>(order.temp, progress);
         source->requireReady();
+        std::wstring more;
+        for (auto& u : source->history().rows()) if (isUpdateName(u.source) && std::ranges::none_of(order.updates, [&](auto& o) { return same(o.file, u.source) || (!o.kb.empty() && o.kb == u.edition); })) more += (more.empty() ? L"" : L", ") + (u.edition.empty() ? fileOf(u.source) : u.edition);
+        if (!more.empty()) r.remarks.push_back(L"These updates are not on the list, but were in the temporary folder already. Each WIM that is made from it has them too: " + more);
+        completeList(*source, progress);
         at(0, StepState::Done);
         std::vector<std::wstring> files;
         for (auto& u : order.updates) files.push_back(u.file);
         noteUpdates(files, false, progress);
 
         const auto had = source->history().rows();
-        // The folder does not count as whole from the first file that an update moves in to the last, so that half of one is never used after a power cut
-        bool half = false;
-        source->beforeMove = [&] { markStaged(*source, false); half = true; };
+        source->beforeMove = [&](const FileMap& have) { markMoving(*source, have, losses); half = true; };
         auto whole = [&] {
             if (!half) return;
-            try { markStaged(*source, true); half = false; }
+            try { markStaged(*source, true, losses, progress); half = false; }
+            catch (const Cancelled&) { half = false; throw; }
             catch (const std::exception& e) { if (progress.log) progress.log(L"The temporary folder will be staged again: " + oneLine(e)); }
         };
         auto add = [&](size_t i) {
@@ -293,8 +337,8 @@ BuildResult runBuild(const BuildOrder& order, Progress& progress, const Ask& ask
             const auto line = lineOf(update);
             for (;;) {
                 begin(i);
-                // Its file was deleted, but it is in the folder
-                if (!present(update.file) && std::ranges::any_of(had, [&](auto& row) { return same(row.source, update.file); })) return failed.erase(i), in.push_back(update.file), at(i, StepState::Done);
+                // Its file was deleted or cannot be reached, but it is in the folder
+                if (std::ranges::any_of(had, [&](auto& row) { return same(row.source, update.file); }) && !whyUnreadable(update.file).empty()) return failed.erase(i), in.push_back(update.file), at(i, StepState::Done);
                 markWimMade(*source, L"");                // no WIM has this update yet
                 const auto partly = std::exchange(source->unlisted, 0);            // of the try before. This one can complete it
                 bool inTheWay = false;
@@ -371,6 +415,8 @@ BuildResult runBuild(const BuildOrder& order, Progress& progress, const Ask& ask
                 for (auto& row : source->history().rows()) if (row.skipped)
                     r.remarks.push_back((row.edition.empty() ? fileOf(row.source) : row.edition) + L": " + std::to_wstring(row.skipped) + (row.skipped == 1 ? L" file was" : L" files were") + L" left out, because older versions that they build on are not in this image");
                 begin(i);
+                // They could not be written down, so checkStore does not know of them
+                if (half && !losses.empty()) throw Error("Files were missing in the temporary folder, so it will be staged again. Press Process again.");
                 auto missing = checkStore(*source, progress);
                 if (!missing.empty()) {
                     std::wstring text;
@@ -415,7 +461,7 @@ BuildResult runBuild(const BuildOrder& order, Progress& progress, const Ask& ask
     catch (const Cancelled&) {
         r.end = BuildResult::End::Stopped;
         r.main = L"Stopped. No new WIM was made.";
-        if (source && source->unlisted) r.remarks.push_back(L"The temporary folder is not whole any more, and will be staged again.");
+        if (source && (source->unlisted || half)) r.remarks.push_back(losses.empty() ? L"The temporary folder is not whole any more, and will be staged again." : L"Files were missing in the temporary folder, so it will be staged again.");
     }
     catch (const std::exception& e) {
         r.end = BuildResult::End::Failed;
@@ -458,6 +504,7 @@ Copied runCopy(const std::wstring& wim, const std::wstring& dir, Progress& progr
     if (!present(wim)) throw Error("This WIM is not there any more: " + utf8(wim));
     if (same(folderOf(wim), dir)) throw Error("The WIM is in this folder already. Choose another one.");
     requireNotTemporary(dir);
+    dropLeftWims(dir);                                    // before the space is counted
     const auto free = freeSpace(dir);
     if (auto why = copyProblem(fileSystemOf(dir), sizeOf(wim), free ? *free : UINT64_MAX); !why.empty()) throw Error(why);
     if (const auto who = whoMayChange(dir); !who.empty() && !ask({who + L" can change files in this folder. Copy the WIM there all the same?",
@@ -515,22 +562,63 @@ std::vector<OnDisk> downloadsIn(const Downloads& where) {
     std::vector<OnDisk> files;
     for (auto& dir : {where.dir, where.root}) for (auto& f : filesIn(dir, isUpdateName)) {
         const auto path = joinPath(dir, f.name);
-        files.push_back({path, isGood(good, path)});
+        const auto line = noteOf(good, path);
+        files.push_back({path, isGood(line), line ? line->of : std::vector<PartOf>()});
     }
     return files;
 }
 
-void noteVerified(const std::wstring& file, bool good, Progress& progress) {
+void noteVerified(const std::wstring& file, bool good, Progress& progress, const PartOf& of, const std::string& hash) {
     std::lock_guard lock(ownLock);
     try {
         auto list = readGood();
+        Good now{0, 0, file, {}, hash};
+        if (const auto before = noteOf(list, file)) now.of = before->of;
+        if (!of.kb.empty()) std::erase_if(now.of, [&](auto& o) { return o.kb == of.kb; }), now.of.push_back(of);
         std::erase_if(list, [&](auto& g) { return same(g.path, file) || (same(folderOf(g.path), folderOf(file)) && GetFileAttributesW(longPath(g.path).c_str()) == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND); });
-        if (Good now{0, 0, file}; good && sizeAndTime(file, now.size, now.written)) list.push_back(now);
-        std::string text;
-        for (auto& g : list) text += utf8(std::to_wstring(g.size) + L"\t" + std::to_wstring(g.written) + L"\t" + g.path + L"\n");
-        saveList(kVerified, text);
+        const bool there = sizeAndTime(file, now.size, now.written);
+        if (!good) now.size = 0, now.written = 0, now.hash.clear();
+        if (there && (good || !now.of.empty())) list.push_back(now);
+        writeGood(list);
     }
     catch (const std::exception& e) { if (progress.log) progress.log(L"The list of verified files: " + wide(e.what())); }
+}
+
+namespace {
+
+// The catalog can change what an update is made of. files: those that it has now
+void noteFiles(const std::wstring& kb, std::span<const CatalogFile> files, Progress& progress) {
+    std::lock_guard lock(ownLock);
+    try {
+        auto list = readGood();
+        bool changed = false;
+        for (auto& g : list) for (size_t i = g.of.size(); i--;) if (auto& o = g.of[i]; o.kb == kb) {
+            const bool still = std::ranges::any_of(files, [&](auto& f) { return same(f.name, fileOf(g.path)) || (!g.hash.empty() && same(wide(g.hash), wide(hashOf(f)))); });
+            if (still && o.files == files.size()) continue;
+            changed = true;
+            if (still) o.files = files.size();
+            else g.of.erase(g.of.begin() + i);
+        }
+        if (!changed) return;
+        std::erase_if(list, [](auto& g) { return !g.written && g.of.empty(); });
+        writeGood(list);
+    }
+    catch (const std::exception& e) { if (progress.log) progress.log(L"The list of verified files: " + wide(e.what())); }
+}
+
+}
+
+std::vector<std::wstring> filesInFolders(const std::wstring& work, Progress& progress) {
+    std::vector<std::wstring> files;
+    auto tried = [&](auto what) {
+        try { what(); }
+        catch (const std::exception& e) { if (progress.log) progress.log(L"What the temporary folders are made of: " + wide(e.what())); }
+    };
+    tried([&] { for (auto& t : tempFolders(work)) tried([&] {
+        if (t.unread) throw Error("The list of " + utf8(t.path) + " cannot be read now.");      // History would try for ten seconds
+        for (auto& row : History(t.path).rows()) files.push_back(row.source);
+    }); });
+    return files;
 }
 
 std::vector<std::wstring> duplicatesIn(const Downloads& where, const std::vector<std::wstring>& keep, Progress& progress) {
@@ -538,16 +626,24 @@ std::vector<std::wstring> duplicatesIn(const Downloads& where, const std::vector
     std::vector<File> files;
     for (auto& dir : {isLink(where.dir) ? L"" : where.dir, where.root}) for (auto& f : filesIn(dir, isUpdateName)) files.push_back({f, joinPath(dir, f.name)});       // a link can lead to root: each file would be its own duplicate
     auto kept = [&](const File& f) { return std::ranges::any_of(keep, [&](auto& k) { return same(k, f.path); }); };
-    // The one that stays comes first. Of two that are alike, the one in where.dir
-    std::ranges::stable_sort(files, {}, [&](const File& f) { return std::tuple(f.size, !kept(f), f.name.size(), f.name); });
+    // The one that stays comes first: one on the list, then one with the name that the catalog gives it. Of two that are alike, the one in where.dir
+    std::ranges::stable_sort(files, {}, [&](const File& f) { return std::tuple(f.size, !kept(f), !isCatalogName(f.name), f.name.size(), f.name); });
     std::vector<std::wstring> twins;
     for (size_t i = 0, end; i < files.size(); i = end) {
         for (end = i + 1; end < files.size() && files[end].size == files[i].size;) end++;
         if (end - i < 2) continue;
-        std::set<std::string> seen;
+        std::map<std::string, std::vector<std::wstring>> alike;
         for (size_t n = i; n < end; n++) {
             const auto& path = files[n].path;
-            if (!seen.insert(sha256File(path, &progress)).second && !kept(files[n])) twins.push_back(path);
+            auto& all = alike[sha256File(path, &progress)];
+            all.push_back(path);
+            if (all.size() > 1 && !kept(files[n])) twins.push_back(path);
+        }
+        // What is known of one is true for all with its content. It must not go with the file that goes
+        for (auto& [hash, all] : alike) if (all.size() > 1) {
+            const auto known = goodOnes();
+            for (auto& from : all) if (const auto g = noteOf(known, from); isGood(g) && !g->hash.empty() && !g->of.empty())
+                for (auto& to : all) if (to != from) for (auto& of : g->of) noteVerified(to, true, progress, of, g->hash);
         }
     }
     std::ranges::sort(twins);
@@ -585,8 +681,7 @@ std::vector<Fetched> fetchRows(const std::vector<Wanted>& all, const Downloads& 
         makeDirs(dir);
         uint64_t need = 0;
         // The size in the catalog is that of all its files. A damaged file is replaced only if it has the name of the catalog, which ends with a checksum
-        static const std::wregex named(L"_[0-9a-f]{40}\\.(msu|cab)$", std::regex::icase);
-        for (auto& w : all) if (w.path.empty() || (w.damaged && !(same(folderOf(w.path), dir) && std::regex_search(w.path, named)))) need += w.entry.size;
+        for (auto& w : all) if (w.path.empty() || (w.damaged && !(same(folderOf(w.path), dir) && isCatalogName(w.path)))) need += w.entry.size;
         const auto free = freeSpace(dir);
         if (free && *free < need) throw Error("There is not enough space for the downloads in " + utf8(dir) + ": " + utf8(sizeText(need)) + " needed, " + utf8(sizeText(*free)) + " free.");
     }
@@ -594,6 +689,7 @@ std::vector<Fetched> fetchRows(const std::vector<Wanted>& all, const Downloads& 
     std::mutex lock;                                      // of names and the log
     std::unordered_map<std::wstring, std::mutex, NoCaseHash, NoCaseEqual> names;             // two updates can need the same file
     std::atomic<size_t> next = 0, working = 0;
+    std::exception_ptr busy;                              // the catalog asks to wait: then nobody asks again
 
     auto fetch = [&](const Wanted& w, Fetched& r, Progress& mine) {
         std::wstring loading;                             // the file that is downloaded now
@@ -604,38 +700,67 @@ std::vector<Fetched> fetchRows(const std::vector<Wanted>& all, const Downloads& 
             if (lost || what == loading) board.set(w.entry.kb, {lost ? Stage::Retrying : Stage::Downloading, before + done, std::max(w.entry.size, before + total), speed.at(GetTickCount64(), before + done)});
             else board.set(w.entry.kb, {Stage::Verifying, done, total});
         };
-        const auto files = net.files(w.entry, mine);
+        { std::lock_guard l(lock); if (busy) std::rethrow_exception(busy); }
+        std::vector<CatalogFile> files;
+        try { files = net.files(w.entry, mine); }
+        catch (const CatalogBusy&) { std::lock_guard l(lock); busy = std::current_exception(); throw; }
+        const PartOf part{w.entry.kb, ownFiles(w.entry, files)};
+        const auto others = files.size() - part.files;    // they come first
+        const auto earlier = goodOnes();
+        noteFiles(part.kb, std::span(files).subspan(others), mine);
+        auto there = w.more;
+        if (!w.path.empty()) there.insert(there.begin(), w.path);
+        if (kind == Fetch::Check) {
+            std::set<const CatalogFile*> whole;
+            std::wstring left;                            // good, but not of this update any more
+            for (auto& path : there) {
+                mine.check();
+                const CatalogFile* is = nullptr;          // by its name, else by its content
+                bool kin = false;
+                for (auto& f : files) if (same(f.name, fileOf(path))) is = &f;
+                if (is) kin = true, is = hasRightHash(path, *is, mine) ? is : nullptr;
+                else for (size_t i = others; i < files.size() && !is; i++) {
+                    if (!same(fs::path(path).extension().wstring(), fs::path(files[i].name).extension().wstring())) continue;
+                    kin = true;
+                    if (hasRightHash(path, files[i], mine)) is = &files[i];
+                }
+                if (const auto g = is ? nullptr : noteOf(earlier, path); g && !g->hash.empty() && same(wide(g->hash.size() == 40 ? sha1File(path, &mine) : sha256File(path, &mine)), wide(g->hash))) {
+                    left += (left.empty() ? L"" : L", ") + fileOf(path);
+                    r.files.push_back(path);
+                    continue;
+                }
+                if (!kin) throw Error("This is another kind of file than the one of the catalog, so its checksum cannot be compared.");
+                noteVerified(path, is != nullptr, mine, is && (size_t)(is - files.data()) >= others ? part : PartOf{}, is ? hashOf(*is) : "");
+                if (is) r.files.push_back(path), whole.insert(is);
+                else r.damaged = true;
+            }
+            if (r.damaged) throw Error("The file is damaged: its checksum is not the one of the catalog. Download it again.");
+            if (!left.empty() && mine.log) mine.log(w.entry.kb + L" no longer has these files: " + left);
+            if (!left.empty() && whole.size() < part.files) throw Error("The catalog has changed this update. " + utf8(left) + " is good, but no longer belongs to it. Download gets the files that it has now.");
+            return;
+        }
         for (auto& f : files) {
-            const bool own = &f == &files.back();
-            if (kind == Fetch::Check && !own) continue;
+            const bool own = (size_t)(&f - files.data()) >= others;
+            const auto of = own ? part : PartOf{};
             std::mutex* one;
             { std::lock_guard l(lock); one = &names[f.name]; }
             std::lock_guard alone(*one);
             mine.check();
-            if (kind == Fetch::Check) {
-                if (!same(std::filesystem::path(w.path).extension(), std::filesystem::path(f.name).extension())) throw Error("This is another kind of file than the one of the catalog, so its checksum cannot be compared.");
-                const bool good = hasRightHash(w.path, f, mine);
-                noteVerified(w.path, good, mine);
-                r.damaged = !good;
-                if (!good) throw Error("The file is damaged: its checksum is not the one of the catalog. Download it again.");
-                r.files.push_back(w.path);
-                continue;
-            }
             const auto target = joinPath(dir, f.name);
-            const bool there = present(target);
+            const bool was = present(target);
             std::vector<std::wstring> copies{target};     // any good one will do. w.path can have a name of its own
-            if (own && !w.path.empty()) copies.push_back(w.path);
+            if (own) copies.insert(copies.end(), there.begin(), there.end());
             if (!where.root.empty()) copies.push_back(joinPath(where.root, f.name));
             std::erase_if(copies, [](auto& c) { return !present(c); });
             const auto known = goodOnes();
-            auto good = std::ranges::find_if(copies, [&](auto& c) { return isGood(known, c); });
+            auto good = std::ranges::find_if(copies, [&](auto& c) { const auto g = noteOf(known, c); return isGood(g) && (g->hash.empty() ? same(fileOf(c), f.name) : same(wide(g->hash), wide(hashOf(f)))); });          // the good one of another file is not this one
             if (good == copies.end()) good = std::ranges::find_if(copies, [&](auto& c) {
                 try { return hasRightHash(c, f, mine); }
                 catch (const Error& e) { if (mine.log) mine.log(wide(e.what())); return false; }      // open in another program: another copy can do, or a new one
             });
             if (good != copies.end()) {
                 const auto& file = *good;
-                noteVerified(file, true, mine);
+                noteVerified(file, true, mine, of, hashOf(f));
                 noteUpdates({file}, false, mine);
                 r.files.push_back(file);
                 before += sizeOf(file);
@@ -644,8 +769,8 @@ std::vector<Fetched> fetchRows(const std::vector<Wanted>& all, const Downloads& 
             loading = f.name;
             r.files.push_back(net.get(f, dir, mine));
             loading.clear();
-            noteVerified(r.files.back(), true, mine);
-            noteUpdates({r.files.back()}, !there, mine);
+            noteVerified(r.files.back(), true, mine, of, hashOf(f));
+            noteUpdates({r.files.back()}, !was, mine);
             before += sizeOf(r.files.back());
         }
     };
@@ -688,6 +813,15 @@ std::vector<WimFile> wimsIn(const std::wstring& dir) {
     for (auto& f : filesIn(dir, [](auto& n) { return endsWith(n, L".wim"); })) wims.push_back({joinPath(dir, f.name), f.size, f.written});
     std::ranges::sort(wims, std::greater(), &WimFile::written);
     return wims;
+}
+
+std::wstring whatIsIn(const std::wstring& file, Progress& progress) {
+    try {
+        Wim wim(file, progress);
+        return wim.images().size() == 1 && wim.name(1) == kRepairImage ? wim.description(1) : L"";
+    }
+    catch (const Error& e) { if (progress.log) progress.log(L"What the WIM is made of cannot be read: " + wide(e.what())); }
+    return L"";
 }
 
 std::vector<Drive> usbDrives() {

@@ -26,7 +26,7 @@ std::wstring displayVersion(uint32_t build);              // 26200 -> "25H2", 19
 std::wstring windowsName(uint32_t build);                 // "Windows 11", "Windows 10", or "Older Windows" below 10240
 std::wstring shortEdition(const Edition&);                // for names: "Pro", "Enterprise", "Home"
 std::wstring versionOf(const Edition&);                   // "23H2"; "" if unknown
-std::wstring catalogVersionOf(const Edition&);            // the name that its updates have in the catalog: for all of Windows 10 it is "22H2"
+std::vector<std::wstring> catalogVersionsOf(const Edition&);                   // whose updates in the catalog are for it: all versions of Windows 10 have the same ones
 std::wstring updatesFolder(const Edition&);               // "11.26100.x64": its Windows, its family and its kind of PC. Of the downloads, and of the temporary WinSxS
 bool withoutUpdates(const Edition&);                      // the first release, such as 26100.1
 std::wstring whyNotLoadable(const Edition&);              // "" if it can be loaded, else a short text for the user
