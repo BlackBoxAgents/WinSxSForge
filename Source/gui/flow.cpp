@@ -35,9 +35,9 @@ int numberFrom(const wchar_t* name, std::initializer_list<int> allowed) {      /
 
 const std::wstring kDownloads = L"Downloads";
 std::wstring defaultFolder(const std::wstring& name) {
-    wchar_t drive[8] = L"";
-    DWORD n = GetEnvironmentVariableW(L"SystemDrive", drive, 8);
-    return std::wstring(n && n < 8 ? drive : L"C:") + (name == kDownloads ? L"\\Temp" : L"") + L"\\WinSxSForge\\" + name;          // as the owner wants it
+    wchar_t drive[MAX_PATH] = L"";
+    DWORD n = GetEnvironmentVariableW(L"SystemDrive", drive, MAX_PATH);
+    return std::wstring(n && n < MAX_PATH ? drive : L"C:") + (name == kDownloads ? L"\\Temp" : L"") + L"\\WinSxSForge\\" + name;          // as the owner wants it
 }
 
 // "D:" or "\\server\share". shortcut: a disk that is mounted in a folder counts as the one around it, ask volumeOf() if that ever matters

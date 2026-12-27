@@ -577,19 +577,18 @@ TEST(flow_folders_of_the_program) {                       // only the default on
     Progress p;
     CHECK_NOTHROW((guardOwn({L"D:\\Work", L""}, p), 0));
 }
-TEST(flow_rights_of_the_default_folders) {                // on a drive of its own, never on that of this PC
+TEST(flow_rights_of_the_default_folders) {                // in a folder in the place of the drive, never on that of this PC
     Folder f(L"flow_rights");
     const auto dir = freshDir(L"flow_rights_drive");
-    wchar_t drive[] = L"Y:", system[8];
-    while (drive[0] > L'D' && GetLogicalDrives() & 1 << (drive[0] - L'A')) drive[0]--;
+    wchar_t system[8];
     GetEnvironmentVariableW(L"SystemDrive", system, 8);
-    CHECK(DefineDosDeviceW(0, drive, dir.c_str()) && SetEnvironmentVariableW(L"SystemDrive", drive));
+    CHECK(SetEnvironmentVariableW(L"SystemDrive", dir.c_str()));
     const auto c = loadChoices();
     Progress p;
     std::vector<std::wstring> lines;
     p.log = [&](const std::wstring& line) { lines.push_back(line); };
     std::filesystem::create_directories(dir + L"\\WinSxSForge\\Work\\11.26100.x64");       // of an earlier version
-    const bool here = c.work.starts_with(drive);
+    const bool here = c.work.starts_with(dir);
     std::vector<std::wstring> warned, remarks;
     p.warn = [&](const std::wstring& text) { warned.push_back(text); };
     const auto theirs = dir + L"\\WinSxSForge\\Work\\theirs";              // with "owner rights" it cannot be repaired, as if it were another user's
@@ -598,7 +597,7 @@ TEST(flow_rights_of_the_default_folders) {                // on a drive of its o
     if (here) guardOwn({c.work, c.downloads, c.saveIn}, p), remarks = guardOwn({c.saveIn}, p);
     CHECK(warned.size() == 1 && remarks == warned && warned[0].find(L"Another user") == 0 && warned[0].ends_with(L"\\WinSxSForge\\Work\\theirs"));                // and it is said again, for the next build
     CHECK(here && lines.size() == 1 && lines[0].ends_with(L"in it: 3") && std::filesystem::exists(dir + L"\\Temp\\WinSxSForge") && !std::filesystem::exists(dir + L"\\WinSxSForge\\WIM"));
-    CHECK(SetEnvironmentVariableW(L"SystemDrive", system) && DefineDosDeviceW(DDD_REMOVE_DEFINITION, drive, nullptr));
+    CHECK(SetEnvironmentVariableW(L"SystemDrive", system));
 }
 TEST(flow_settings_that_cannot_be_used) {                 // edited by hand, or from a program that is newer
     Folder f(L"flow_broken");
