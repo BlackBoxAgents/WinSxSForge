@@ -25,7 +25,7 @@ struct Piece { std::wstring component, path; Job job; };  // job: how it is stor
 
 // Unpacks an MSU or CAB into dir and returns the packages in it, at least one, else throws Error. Script Expand-Package and New-Package.
 std::vector<Package> openPackages(const std::wstring& file, const std::wstring& dir, uint32_t family, Progress&);
-// Only what update.mum says, and unpacks as little as it can for that: files and lists are empty
+// Only what update.mum says, and unpacks as little as it can for that: files and lists are empty. family: 0 for any
 std::vector<Package> peekPackages(const std::wstring& file, const std::wstring& dir, uint32_t family, Progress&);
 std::vector<Package>::iterator mainOf(std::vector<Package>&);                  // the one that an update is named after: not the servicing stack, if there is another
 // Every file of a package. Script Get-Pieces.

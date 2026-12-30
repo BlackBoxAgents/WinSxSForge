@@ -3,6 +3,7 @@
 #include "tasks.h"
 #include "image_fakes.h"
 #include "components.h"
+#include "wimlist.h"
 #include <algorithm>
 #include <mutex>
 #include <set>
@@ -558,7 +559,140 @@ TEST(tasks_wims_in_a_folder) {
     auto w = wimsIn(dir);
     CHECK(w.size() == 2 && w[0].path == dir + L"\\b.WIM" && w[0].bytes == 2 && wimsIn(dir + L"\\none").empty());
     CHECK(textOf(Drive{L"F:\\", L"REPAIR", 58ull << 30, 51ull << 30}) == L"F:  REPAIR (58 GB, 51 GB free)");
+    CHECK(textOf(Drive{L"F:\\", L"REPAIR", 58ull << 30, 51ull << 30, 1, L"NTFS"}) == L"F:  REPAIR (NTFS, 58 GB, 51 GB free)");
+    CHECK(textOf(Drive{L"E:\\", L"WINPE", 2ull << 30, 1ull << 30, 2, L"FAT32"}).find(L"FAT32") != std::wstring::npos);
+    CHECK(textOf(Drive{L"E:\\", L"WINPE", 2ull << 30, 1ull << 30, 2, L"FAT32"}).find(L"4 GB") != std::wstring::npos);
     CHECK_NOTHROW(usbDrives());
+}
+TEST(tasks_copy_retires_older_same_branch_and_writes_winpe_script) {
+    Bench w(L"tasks_retire");
+    w.stage();
+    // Make two real WinSxSForge WIMs of 26100 Pro (old and new) + one different branch (22621 Pro) + one different edition (26100 Home) + one foreign WIM
+    auto dir = w.dir + L"\\share";
+    auto makeWim = [&](const std::wstring& path, const std::wstring& desc, const std::wstring& imgName = kRepairImage) {
+        auto src = freshDir(L"retire_src");
+        putFile(src + L"\\x.txt", "data");
+        captureWim(path, src, L"\\Windows\\WinSxS", imgName, desc, w.p);
+    };
+    const auto oldPro = dir + L"\\WinSxS_Win11-24H2_Pro_11-26.wim";
+    const auto otherBranch = dir + L"\\WinSxS_Win11-23H2_Pro_11-26.wim";
+    const auto otherEdition = dir + L"\\WinSxS_Win11-24H2_Home_11-26.wim";
+    const auto enterprise = dir + L"\\WinSxS_Win11-24H2_Enterprise_11-26.wim";
+    const auto newerThere = dir + L"\\WinSxS_Win11-24H2_Pro_01-27.wim";
+    const auto foreign = dir + L"\\other.wim";
+    const auto freshPro = w.dir + L"\\WinSxS_Win11-25H2_Pro_12-26.wim", other24 = dir + L"\\older24.wim", richer = dir + L"\\richer.wim", image = dir + L"\\image.wim";
+    makeDirs(dir);
+    // Still needed: another version of the same family, one with an update that the new one lacks, one of an older image
+    makeWim(other24, L"Image: a.iso. Edition: Windows 11 24H2 Pro. Build: 26200.2000. Updates: none. Made by WinSxSForge 0.07.");
+    makeWim(richer, L"Image: a.iso. Edition: Windows 11 25H2 Pro. Build: 26200.2000. Updates: KB5043080, KB9. Made by WinSxSForge 0.07.");
+    makeWim(image, L"Image: a.iso. Edition: Windows 11 25H2 Pro. Build: 26200.1000. Updates: none. Made by WinSxSForge 0.07.");
+    makeWim(oldPro, L"Image: a.iso. Edition: Windows 11 25H2 Pro. Build: 26200.2000. Updates: KB5043080. Made by WinSxSForge 0.07.");
+    makeWim(otherBranch, L"Image: b.iso. Edition: Windows 11 23H2 Pro. Build: 22631.1000. Updates: none. Made by WinSxSForge 0.07.");
+    makeWim(otherEdition, L"Image: c.iso. Edition: Windows 11 24H2 Home. Build: 26100.1000. Updates: none. Made by WinSxSForge 0.07.");
+    makeWim(enterprise, L"Image: e.iso. Edition: Windows 11 25H2 Enterprise. Build: 26200.2000. Updates: none. Made by WinSxSForge 0.07.");
+    makeWim(newerThere, L"Image: a.iso. Edition: Windows 11 25H2 Pro. Build: 26200.2000. Updates: none. Made by WinSxSForge 0.08.");
+    makeWim(foreign, L"Custom WIM", L"Windows 11 Pro");
+    makeWim(freshPro, L"Image: d.iso. Edition: Windows 11 25H2 Pro. Build: 26200.2000. Updates: KB5043080. Made by WinSxSForge 0.08.");
+    auto aged = [](const std::wstring& path, int days) {
+        HANDLE h = CreateFileW(path.c_str(), FILE_WRITE_ATTRIBUTES, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        FILETIME t;
+        GetSystemTimeAsFileTime(&t);
+        const uint64_t at = (((uint64_t)t.dwHighDateTime << 32) | t.dwLowDateTime) - (int64_t)days * 864'000'000'000;
+        t = {(DWORD)at, (DWORD)(at >> 32)};
+        SetFileTime(h, nullptr, nullptr, &t);
+        CloseHandle(h);
+    };
+    for (auto& f : {other24, richer, image, oldPro, otherBranch, otherEdition, enterprise, foreign}) aged(f, 30);
+    aged(newerThere, -30);
+    // Write a matching list beside oldPro
+    auto oldList = listFrom(L"Image: a.iso. Edition: Windows 11 25H2 Pro. Build: 26200.2000. Updates: KB5043080. Made by WinSxSForge 0.07.").value();
+    oldList.id = Wim(oldPro, w.p).guid();
+    writeList(listPath(oldPro), listText(oldList, oldPro));
+    std::vector<Question> asked;
+    auto askYes = [&](const Question& q) { asked.push_back(q); return true; };
+    auto res = runCopy(freshPro, dir, w.p, askYes, true, {}, true, true);
+    CHECK(!res.refused && there(dir + L"\\WinSxS_Win11-25H2_Pro_12-26.wim") && there(dir + L"\\WinSxS_Win11-25H2_Pro_12-26.txt"));
+    CHECK(asked.size() == 1 && ::has(asked[0].more, "WinSxS_Win11-24H2_Pro_11-26.wim"));
+    CHECK(!there(oldPro) && !there(listPath(oldPro)) && res.retired.size() == 1);
+    CHECK(::has(asked[0].more, "for good") || ::has(asked[0].more, "Recycle Bin"));
+    CHECK(there(otherBranch) && there(otherEdition) && there(foreign));
+    CHECK(there(other24) && there(richer) && there(image) && ::has(res.remark, "richer.wim stays: it has KB9") && ::has(res.remark, "image.wim stays"));
+    CHECK(there(enterprise));                             // one WIM for each edition
+    CHECK(there(newerThere));                             // only older ones go
+    CHECK(!res.script.empty() && there(dir + L"\\Repair-OfflineWinPE.ps1"));
+    // Locked older WIM: copy still succeeds and reports a remark
+    const auto lockedOld = dir + L"\\WinSxS_Win11-25H2_Pro_12-26.wim";
+    const auto newerPro = w.dir + L"\\WinSxS_Win11-25H2_Pro_01-27.wim";
+    makeWim(newerPro, L"Image: e.iso. Edition: Windows 11 25H2 Pro. Build: 26200.2000. Updates: KB5043080. Made by WinSxSForge 0.08.");
+    aged(lockedOld, 10);
+    HANDLE hold = CreateFileW(lockedOld.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    auto res2 = runCopy(newerPro, dir, w.p, askYes, false, {}, true, false);
+    CloseHandle(hold);
+    CHECK(!res2.refused && there(dir + L"\\WinSxS_Win11-25H2_Pro_01-27.wim") && there(lockedOld) && !res2.remark.empty());
+    // No keeps the older one, and the copy is made all the same
+    DeleteFileW((dir + L"\\WinSxS_Win11-25H2_Pro_01-27.wim").c_str());
+    auto res3 = runCopy(newerPro, dir, w.p, [](const Question&) { return false; }, false, {}, true, false);
+    CHECK(!res3.refused && there(dir + L"\\WinSxS_Win11-25H2_Pro_01-27.wim") && there(lockedOld) && res3.retired.empty());
+    // With a Recycle Bin they go there
+    DeleteFileW((dir + L"\\WinSxS_Win11-25H2_Pro_01-27.wim").c_str());
+    std::vector<std::wstring> binned;
+    asked.clear();
+    auto res4 = runCopy(newerPro, dir, w.p, askYes, false, {}, true, false, [&](const std::wstring& f) { binned.push_back(f); return !!DeleteFileW(f.c_str()); });
+    CHECK(res4.retired.size() == 1 && binned.size() == 2 && binned[0] == lockedOld && asked.size() == 1 && ::has(asked[0].more, "Recycle Bin"));
+}
+TEST(tasks_copy_retire_says_the_truth) {
+    Bench w(L"tasks_retire2");
+    w.stage();
+    const auto dir = w.dir + L"\\there", old = dir + L"\\old.wim", now = w.dir + L"\\now.wim", text = std::wstring(L"Image: a.iso. Edition: Windows 11 25H2 Pro. Build: 26200.2000. Updates: none. Made by WinSxSForge 0.08.");
+    makeDirs(dir);
+    auto src = freshDir(L"retire_src2");
+    putFile(src + L"\\x.txt", "data");
+    auto again = [&] {
+        DeleteFileW((dir + L"\\now.wim").c_str());
+        captureWim(old, src, L"\\Windows\\WinSxS", kRepairImage, text, w.p);
+        const FILETIME t{0, 0x01D00000};                   // 2014
+        HANDLE h = CreateFileW(old.c_str(), FILE_WRITE_ATTRIBUTES, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        SetFileTime(h, nullptr, nullptr, &t);
+        CloseHandle(h);
+        auto list = listFrom(text).value();
+        list.id = Wim(old, w.p).guid();
+        writeList(listPath(old), listText(list, old));
+    };
+    captureWim(now, src, L"\\Windows\\WinSxS", kRepairImage, text, w.p);
+    auto yes = [](const Question&) { return true; };
+    again();                                              // its list stays, it does not
+    auto a = runCopy(now, dir, w.p, yes, false, {}, true, false, [](const std::wstring& f) -> bool { if (f.ends_with(L".txt")) throw Cancelled{}; return !!DeleteFileW(f.c_str()); });
+    CHECK(a.retired.size() == 1 && ::has(a.remark, "was removed, but not its list"));
+    again();                                              // no room in the Recycle Bin
+    auto b = runCopy(now, dir, w.p, yes, false, {}, true, false, [](const std::wstring& f) { DeleteFileW(f.c_str()); return false; });
+    CHECK(b.retired.size() == 1 && ::has(b.remark, "for good"));
+    again();                                              // the drive is gone after the copy
+    auto c = runCopy(now, dir, w.p, yes, false, [&] { if (present(dir + L"\\now.wim")) throw Error("The drive is gone."); }, true, false, [](const std::wstring&) { return true; });
+    CHECK(c.retired.empty() && there(old) && ::has(c.remark, "was not removed"));
+    again();                                              // Stop once the WIM is copied
+    Progress p;
+    auto d = runCopy(now, dir, p, yes, false, [&] { if (present(dir + L"\\now.wim")) p.cancel = true; }, true, true, [](const std::wstring& f) { return !!DeleteFileW(f.c_str()); });
+    CHECK(d.retired.empty() && there(old) && ::has(d.remark, "was not removed"));
+}
+TEST(tasks_sxs_and_dynamic_checkpoints) {
+    Settings settings(L"tasks_sxs_cp");
+    auto dir = freshDir(L"tasks_sxs");
+    putFile(dir + L"\\microsoft-windows-netfx3-ondemand-package~31bf3856ad364e35~amd64~~.cab", "netfx3");
+    putFile(dir + L"\\microsoft-windows-netfx3-ondemand-package~31bf3856ad364e35~amd64~de-de~.cab", "de");
+    putFile(dir + L"\\other.cab", "other");
+    auto found = sxsNetFx3In(dir);
+    CHECK(found.size() == 1 && fileOf(found[0]).find(L"~~.cab") != std::wstring::npos);
+    Progress p;
+    CHECK(!isKnownCheckpoint(L"KB5999999"));
+    noteCheckpoint(L"windows11.0-kb5999999-x64_abc.msu", p);
+    CHECK(isKnownCheckpoint(L"KB5999999") && isKnownCheckpoint(L"D:\\dl\\windows11.0-kb5999999-x64_abc.msu"));
+    UpdateInfo u; u.kb = L"KB5999999", u.file = L"D:\\dl\\windows11.0-kb5999999-x64_abc.msu";
+    CHECK(!whyNotDeleted(u, {}, {}).empty());
+    // KB5043080 on the list does not stand for another checkpoint
+    UpdateRow first; first.info.kb = kCheckpointKb, first.info.file = L"D:\\mine.msu";
+    CHECK(notListed({u.file}, {first}).size() == 1);
+    UpdateRow same; same.info = u, same.info.file = L"D:\\mine2.msu";
+    CHECK(notListed({u.file}, {same}).empty());
 }
 
 TEST(tasks_wim_never_goes_into_a_temporary_folder) {      // it would be deleted with it
@@ -1070,6 +1204,144 @@ TEST(tasks_what_a_wim_is_made_of) {
     CHECK(::has(whatIsIn(w.build().wim, w.p), "KB300") && whatIsIn(image4000(), w.p).empty());
     putFile(w.dir + L"\\x.wim", "no WIM");
     CHECK(whatIsIn(w.dir + L"\\x.wim", w.p).empty() && whatIsIn(w.dir + L"\\none.wim", w.p).empty());
+}
+TEST(tasks_copy_only_to_the_drive_that_was_chosen) {
+    wchar_t root[MAX_PATH]{};
+    DWORD serial = 0;
+    CHECK(GetVolumePathNameW(freshDir(L"tasks_drive").c_str(), root, MAX_PATH) && GetVolumeInformationW(root, nullptr, 0, &serial, nullptr, nullptr, nullptr, 0) && serial);
+    requireDrive(root, serial);
+    CHECK(::has(message([&] { requireDrive(root, serial + 1); }), "another drive") && ::has(message([&] { requireDrive(L"?:\\", serial); }), "another drive"));
+}
+TEST(tasks_copy_after_the_drive_was_exchanged) {          // while a question is open: the stick that is there now keeps what it has
+    const auto dir = freshDir(L"tasks_exchanged"), to = dir + L"\\to", chosen = dir + L"\\chosen", other = dir + L"\\other";
+    Progress p;
+    putFile(dir + L"\\a.wim", "new");
+    auto exchange = [&] { fs::rename(to, chosen), fs::rename(other, to); };
+    auto still = [&] { if (!there(to + L"\\chosen.txt")) throw Error("There is another drive."); };
+    for (auto when : {"question", "copied"}) {
+        for (auto& d : {to, chosen, other}) fs::remove_all(d);
+        for (auto& d : {to, other}) putFile(d + L"\\a.wim", "old");
+        putFile(to + L"\\chosen.txt", "x");
+        putFile(other + L"\\a.wim" + kPart, "new");             // the same as ours, so that comparing does not help
+        const bool asks = *when == 'q';
+        Fault f([&](const std::wstring& at) { if (!asks && at == L"copied") exchange(); });
+        CHECK(::has(message([&] { runCopy(dir + L"\\a.wim", to, p, [&](auto&) { if (asks) exchange(); return true; }, false, still); }), "another drive"));
+        CHECK(readFile(to + L"\\a.wim") == bytes("old") && readFile(chosen + L"\\a.wim") == bytes("old") && there(to + L"\\a.wim" + kPart));
+    }
+}
+TEST(tasks_copy_onto_a_list_that_cannot_be_read) {        // is not one of somebody else
+    Bench w(L"tasks_copy_unread");
+    w.stage();
+    CHECK(w.build().end == BuildResult::End::Made);
+    const auto to = w.dir + L"\\to", file = to + L"\\a.txt";
+    putFile(file, "x");
+    std::unique_ptr<void, decltype(&CloseHandle)> held(CreateFileW(file.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr), CloseHandle);
+    CHECK(runCopy(w.o.wim, to, w.p, w.ask(), true).refused && w.asked.size() == 1 && ::has(w.asked[0].more, "a.txt cannot be read") && !::has(w.asked[0].more, "not written by this program"));
+    const auto c = runCopy(w.o.wim, to, w.p, w.ask());
+    CHECK(there(to + L"\\a.wim") && !c.refused && ::has(c.remark, "a.txt") && ::has(c.remark, "cannot be read"));
+}
+TEST(tasks_list_of_patches) {
+    Bench w(L"tasks_list");
+    w.stage();
+    w.add(patch());
+    UpdateInfo bad; bad.file = w.dir + L"\\bad.cab"; bad.kb = L"KB9";
+    putFile(bad.file, "rubbish");
+    w.o.updates.push_back(bad);
+    w.answer = true;                                      // without the bad one
+    const auto file = w.dir + L"\\WIM\\a.txt";
+    auto r = w.build();
+    CHECK(r.end == BuildResult::End::Made && there(file) && listedWim(file) == Wim(w.o.wim, w.p).guid());
+    const auto text = there(file) ? readFile(file) : Bytes();
+    const std::string all(text.begin(), text.end());
+    for (auto part : {"KB300", "10.0.9999.1", ".NET", "KB9 was not added", "26200.2000", "Pro", "install.wim", "WinSxSForge"}) CHECK(::has(all, part));
+    CHECK(all.find("tasks_list") == all.npos);            // no folders: others read it
+    putFile(file, "my notes");
+    r = w.build();
+    CHECK(r.end == BuildResult::End::Made && readFile(file) == bytes("my notes") && std::ranges::count_if(r.remarks, [](auto& x) { return x.find(L"list of patches") != x.npos; }) == 1);
+    fs::remove(file);
+    fs::create_directories(file);                         // it cannot be written: the WIM is there all the same
+    r = w.build();
+    CHECK(r.end == BuildResult::End::Made && there(w.o.wim) && std::ranges::count_if(r.remarks, [](auto& x) { return x.find(L"list of patches") != x.npos; }) == 1);
+}
+TEST(tasks_list_of_the_wim_that_got_another_name) {
+    Bench w(L"tasks_list_late");
+    w.stage();
+    CHECK(w.build().end == BuildResult::End::Made);
+    const auto first = listedWim(w.dir + L"\\WIM\\a.txt");
+    std::unique_ptr<Held> reader;
+    Fault f([&](const std::wstring& at) { if (at == L"wim-verified") reader = std::make_unique<Held>(w.o.wim); });
+    const auto r = w.build();
+    CHECK(first && r.wim.ends_with(L"a (2).wim") && listedWim(w.dir + L"\\WIM\\a.txt") == first && listedWim(w.dir + L"\\WIM\\a (2).txt") == Wim(r.wim, w.p).guid());
+}
+TEST(tasks_copy_with_the_list) {
+    Bench w(L"tasks_copy_list");
+    w.stage();
+    w.add(patch());
+    CHECK(w.build().end == BuildResult::End::Made);
+    const auto from = w.dir + L"\\WIM\\a.txt", to = w.dir + L"\\to", file = to + L"\\a.txt";
+    auto copy = [&](bool list) { return runCopy(w.o.wim, to, w.p, w.ask(), list); };
+    auto c = copy(false);
+    CHECK(there(to + L"\\a.wim") && !there(file) && c.list.empty() && c.remark.empty());
+    CHECK(copy(true).refused && w.asked.size() == 1 && !there(file));
+    w.answer = true;
+    c = copy(true);
+    CHECK(c.list == file && c.remark.empty() && there(file) && readFile(file) == readFile(from));
+    w.asked.clear();
+    c = copy(false);                                      // it is the one of this WIM: it stays, and nobody is asked about it
+    CHECK(there(file) && w.asked.size() == 1 && w.asked[0].more.find(L"a.txt") == std::wstring::npos);
+    putFile(file, "my notes");
+    w.asked.clear(), w.answer = false;
+    CHECK(copy(true).refused && w.asked.size() == 1 && ::has(w.asked[0].more, "a.txt") && ::has(w.asked[0].more, "not written by this program") && readFile(file) == bytes("my notes"));
+    w.answer = true;
+    CHECK(!copy(false).refused && readFile(file) == bytes("my notes"));                      // and it is no business of a copy without the list
+    c = copy(true);
+    CHECK(c.list == file && readFile(file) == readFile(from));
+    fs::remove(to + L"\\a.wim"), putFile(file, "my notes"), w.asked.clear(), w.answer = false;                  // only the text file is there: asks too
+    CHECK(copy(true).refused && w.asked.size() == 1 && !there(to + L"\\a.wim"));
+}
+TEST(tasks_copy_of_an_older_wim_with_a_list) {
+    Bench w(L"tasks_copy_older");
+    w.stage();
+    w.add(patch());
+    CHECK(w.build().end == BuildResult::End::Made);
+    const auto from = w.dir + L"\\WIM\\a.txt", to = w.dir + L"\\to", file = to + L"\\a.txt";
+    const auto id = Wim(w.o.wim, w.p).guid();
+    w.answer = true;
+    for (auto now : {"", "my notes", "other"}) {          // none, that of somebody else, and that of another WIM
+        fs::remove(from);
+        if (*now == 'o') writeList(from, listText(WimList{L"0x1"}, L"a.wim"));
+        else if (*now) putFile(from, now);
+        const auto before = there(from) ? readFile(from) : Bytes();
+        auto c = runCopy(w.o.wim, to, w.p, w.ask(), true);
+        CHECK(c.list == file && c.remark.empty() && listedWim(file) == id);
+        const auto text = there(file) ? readFile(file) : Bytes();
+        CHECK(::has(std::string(text.begin(), text.end()), "KB300") && (there(from) ? readFile(from) : Bytes()) == before);
+    }
+    putFile(w.dir + L"\\x.wim", "no WIM");
+    auto c = runCopy(w.dir + L"\\x.wim", to, w.p, w.ask(), true);
+    CHECK(there(c.file) && c.list.empty() && !c.remark.empty() && !there(to + L"\\x.txt"));
+}
+TEST(tasks_list_never_stays_beside_another_wim) {
+    Bench w(L"tasks_list_stale");
+    w.stage();
+    CHECK(w.build().end == BuildResult::End::Made);
+    const auto to = w.dir + L"\\to", file = to + L"\\a.txt";
+    fs::create_directories(to);
+    w.answer = true;
+    putFile(to + L"\\a.wim", "older"), writeList(file, listText(WimList{L"0x1"}, L"a.wim"));
+    auto c = runCopy(w.o.wim, to, w.p, w.ask());
+    CHECK(w.asked.size() == 1 && ::has(w.asked[0].more, "a.txt") && !there(file) && there(c.file) && c.remark.empty());
+    for (bool stop : {false, true}) {                     // the WIM is copied, whatever becomes of the list
+        writeList(file, listText(WimList{L"0x1"}, L"a.wim"));
+        int n = 0;
+        Fault f([&](const std::wstring& at) { if (at != L"copied" || ++n < 2) return; if (stop) w.p.cancel = true; else throw Error("disk trouble"); });
+        c = runCopy(w.o.wim, to, w.p, w.ask(), true);
+        w.p.cancel = false;
+        CHECK(n == 2 && there(c.file) && c.list.empty() && !c.remark.empty() && !there(file) && !there(file + kPart));
+    }
+    putFile(to + L"\\last month.txt.forge-tmp", "x");     // of a copy that was cut off
+    runCopy(w.o.wim, to, w.p, w.ask(), true);
+    CHECK(!there(to + L"\\last month.txt.forge-tmp"));
 }
 TEST(tasks_fetch_space_for_a_damaged_file) {
     auto dir = freshDir(L"tasks_fetch_space");

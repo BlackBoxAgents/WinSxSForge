@@ -15,6 +15,8 @@
 
 namespace forge {
 
+std::wstring stamp();                                     // "2026-12-22 14:05:09", now
+
 class Worker {
 public:
     // Posted to the window, which hands lParam to the function of that name

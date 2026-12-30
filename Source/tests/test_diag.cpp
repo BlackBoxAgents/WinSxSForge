@@ -44,6 +44,15 @@ TEST(names_with_blanks_and_slashes) {
     CHECK(withoutNames(L"Copying \\\\srv\\it to \\\\srv2\\x") == L"Copying \\\\<server>\\<share> to \\\\<server>\\<share>" && withoutNames(L"D:\\\\RS\\x") == L"D:\\\\RS\\x");
     CHECK(withoutNames(L"\\\\srv01 is gone. See D:\\RS") == L"\\\\<server> is gone. See D:\\RS");
 }
+TEST(names_of_another_user) {
+    const std::wstring before = L"D:\\Work belongs to another user of this PC", after = L", who can change what is in it. Choose other folders";
+    for (auto who : {L"PC-7\\Anna", L"CONTOSO\\Anna Smith", L"PC\\\u0410\u043d\u043d\u0430"}) CHECK(withoutNames(before + L" (" + who + L")" + after) == before + L" (<user>)" + after);
+    CHECK(withoutNames(before + after) == before + after && withoutNames(before + L" (PC\\Anna").find(L"Anna") == std::wstring::npos);
+}
+TEST(names_with_blanks_at_the_end) {
+    CHECK(withoutNames(L"C:\\Users\\John Doe") == L"C:\\Users\\<user>" && withoutNames(L"Cannot open C:\\Users\\Anna Maria Smith (Windows error 5)") == L"Cannot open C:\\Users\\<user> (Windows error 5)" && withoutNames(L"\\\\srv\\home$\\John Doe\nNext") == L"\\\\<server>\\<share>\\<user>\nNext");
+    CHECK(withoutNames(L"C:\\Users\\Anna is full") == L"C:\\Users\\<user> is full" && withoutNames(L"C:\\Users\\Anna. The disk is full") == L"C:\\Users\\<user> The disk is full");
+}
 TEST(names_known_beforehand) {
     CHECK(withoutNames(L"PC-7: job of ANNA, Annapolis stays", {L"anna", L"PC-7", L""}) == L"<name>: job of <name>, Annapolis stays");
     CHECK(withoutNames(L"\\\\srv\\My Share\\RS is gone", {L"My Share"}) == L"\\\\<server>\\<share>\\RS is gone");      // a blank in it
@@ -82,9 +91,10 @@ TEST(crash_writes_a_dump) {
 TEST(report_holds_no_names) {
     Settings s(L"diag_report \u0410\u043d\u043d\u0430 \u0141");
     auto home = settingsDir(), plain = freshDir(L"diag_unpacked");              // tar cannot unpack where the names are not plain
-    putFile(home + L"\\log.txt", "Looking at \\\\srv01\\it\\RS\r\nC:\\Users\\Anna\\a.msu\r\n");
+    putFile(home + L"\\log.txt", "Looking at \\\\srv01\\it\\RS\r\nC:\\Users\\Anna\\a.msu\r\nD:\\Work belongs to another user of this PC (PC-7\\Anna), who can change what is in it.\r\n");
     putFile(home + L"\\crash-1.dmp", "MDMPx");
     CHECK(saveSetting(L"CopyShare", L"\\\\srv01\\it\\RS") && saveSetting(L"Proxy", L"proxy01:8080") && dumps().size() == 1);
+    CHECK(saveSetting(L"CopyShare26100", L"\\\\srv02\\my it\\Wims") && saveSetting(L"CopyFolder22621", L"C:\\Users\\Anna\\Wims") && saveSetting(L"CopyUsb26100", L"Repair\\Wims") && saveSetting(L"CopyUsb26100Drive", L"0000BEEF Annas stick"));
     putFile(home + L"\\crash-1 - \u041a\u043e\u043f.dmp", "MDMPy");
     std::vector<Row> rows{{L"26200.3000", L"Professional", L"2026-12-23", 7, 0, 0, L"0.1", L"C:\\Users\\Anna\\b.wim", L"id1"}};
     for (bool with : {false, true}) {
@@ -97,7 +107,9 @@ TEST(report_holds_no_names) {
         std::string all;
         for (auto name : {L"report.txt", L"log.txt"}) all += textOf(out + L"\\" + name);
         CHECK(holds(all, "WinSxSForge " ) && holds(all, "26200.3000") && holds(all, "Looking at \\\\<server>\\<share>\\RS") && holds(all, "CopyShare="));
-        CHECK(!holds(all, "srv01") && !holds(all, "proxy01") && !holds(all, "Anna"));
+        CHECK(holds(all, "CopyShare26100=\\\\<server>\\<share>\\Wims") && holds(all, "CopyFolder22621=") && holds(all, "CopyUsb26100=Repair\\Wims") && holds(all, "CopyUsb26100Drive=<drive>") && !holds(all, "CopyUsb28000"));
+        CHECK(!holds(all, "srv02") && !holds(all, "my it") && !holds(all, "BEEF") && !holds(all, "stick"));
+        CHECK(!holds(all, "srv01") && !holds(all, "proxy01") && !holds(all, "Anna") && !holds(all, "PC-7") && holds(all, "another user of this PC (<user>), who can change what is in "));     // "it" is a share here
         CHECK(present(out + L"\\crash-1.dmp") == with);
     }
     CHECK_THROWS(makeReport(s.dir + L"\\none\\a.zip", L"", rows, false));

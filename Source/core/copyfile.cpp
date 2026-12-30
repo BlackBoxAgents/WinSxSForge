@@ -67,7 +67,8 @@ std::wstring fileSystemOf(const std::wstring& dir) {
     return GetVolumeInformationW(joinPath(volumeOf(dir), L"").c_str(), nullptr, 0, nullptr, nullptr, nullptr, name, MAX_PATH) ? name : L"";
 }
 
-std::wstring whoMayChange(const std::wstring& dir) {
+std::wstring whoMayChange(const std::wstring& dir, bool includeUsers) {
+    const bool share = includeUsers || dir.starts_with(L"\\\\") || GetDriveTypeW(joinPath(volumeOf(dir), L"").c_str()) == DRIVE_REMOTE;
     auto at = dir;
     for (size_t cut; GetFileAttributesW(longPath(at).c_str()) == INVALID_FILE_ATTRIBUTES; at.resize(cut == 2 ? 3 : cut)) if ((cut = at.rfind(L'\\')) == at.npos || cut < 2 || at.size() <= 3) return L"";
     DWORD flags = 0;
@@ -101,6 +102,7 @@ std::wstring whoMayChange(const std::wstring& dir) {
     };
     std::vector<std::wstring> who;
     for (auto& [type, name] : {std::pair{WinWorldSid, L"Everyone"}, {WinBuiltinGuestsSid, L"Guests"}, {WinAnonymousSid, L"Anonymous"}}) if (may(type, false) || may(type, true)) who.push_back(name);
+    if (share) for (auto& [type, name] : {std::pair{WinAuthenticatedUserSid, L"Authenticated Users"}, {WinBuiltinUsersSid, L"Users"}}) if (may(type, false) || may(type, true)) who.push_back(name);
     std::wstring text;
     for (size_t i = 0; i < who.size(); i++) text += (!i ? L"" : i + 1 == who.size() ? L" and " : L", ") + who[i];
     return text;
@@ -116,21 +118,25 @@ std::string copyProblem(const std::wstring& fileSystem, uint64_t bytes, uint64_t
 }
 
 void dropLeftWims(const std::wstring& dir) {
-    WIN32_FIND_DATAW found;
-    HANDLE f = FindFirstFileW(longPath(joinPath(dir, std::wstring(L"*.wim") + kPart)).c_str(), &found);
-    if (f == INVALID_HANDLE_VALUE) return;
-    do if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) DeleteFileW(longPath(joinPath(dir, found.cFileName)).c_str()); while (FindNextFileW(f, &found));
-    FindClose(f);
+    for (auto kind : {L"*.wim", L"*.txt"}) {              // and the list of patches beside it
+        WIN32_FIND_DATAW found;
+        HANDLE f = FindFirstFileW(longPath(joinPath(dir, std::wstring(kind) + kPart)).c_str(), &found);
+        if (f == INVALID_HANDLE_VALUE) continue;
+        do if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) DeleteFileW(longPath(joinPath(dir, found.cFileName)).c_str()); while (FindNextFileW(f, &found));
+        FindClose(f);
+    }
 }
 
-std::wstring copyChecked(const std::wstring& file, const std::wstring& dir, Progress& progress, bool replace) {
+std::wstring copyChecked(const std::wstring& file, const std::wstring& dir, Progress& progress, bool replace, const std::function<void()>& still) {
     progress.check();
     auto target = joinPath(dir, file.substr(file.rfind(L'\\') + 1)), temp = target + kPart;
     auto size = sizeOf(open(file, GENERIC_READ, 0), file);
+    if (still) still();                                   // no folder is made on another drive either
     makeDirs(dir);
     std::error_code ec;
     if (std::filesystem::equivalent(longPath(file), longPath(target), ec)) throw Error(utf8(file) + " is already in this folder.");
     requireReplaceable(target);
+    if (still) still();
     ULARGE_INTEGER free;
     if (!GetDiskFreeSpaceExW(joinPath(longPath(dir), L"").c_str(), &free, nullptr, nullptr)) throw Error(errorText("Cannot read the free space of", dir, GetLastError()));
     if (auto why = copyProblem(fileSystemOf(dir), size, free.QuadPart); !why.empty()) throw Error(why);
@@ -149,10 +155,15 @@ std::wstring copyChecked(const std::wstring& file, const std::wstring& dir, Prog
         faultPoint(L"copied");
         compare(file, temp, progress);
         progress.check();
+        if (still) still();
         if (DWORD failed = moveFile(temp, target, MOVEFILE_WRITE_THROUGH | (replace ? MOVEFILE_REPLACE_EXISTING : 0)))
             throw Error(failed == ERROR_ALREADY_EXISTS ? "Meanwhile there is a file of this name, so nothing was replaced: " + utf8(target) : errorText("Cannot put in place", target, failed));
     }
-    catch (...) { DeleteFileW(longPath(temp).c_str()); throw; }
+    catch (...) {
+        if (still) still();                               // then that is the reason, and the file there is not ours
+        DeleteFileW(longPath(temp).c_str());
+        throw;
+    }
     return target;
 }
 

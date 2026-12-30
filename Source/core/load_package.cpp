@@ -4,6 +4,7 @@
 #include "package.h"
 #include "signature.h"
 #include "wim.h"
+#include "wimlist.h"
 #include "workfolder.h"
 #include <windows.h>
 #include <algorithm>
@@ -61,6 +62,7 @@ Held readHeld(const RepairSource& source, const Progress& progress) {
 struct Choice {
     NameMap<const Package*> picked;                       // component -> the package it comes from
     NameMap<std::vector<Piece>> todo;                     // those that are new here or have a missing or compressed file -> these files
+    NameSet absent, foreign;                              // not picked: new ones that need an older file, so they are of features that the image does not have; and new ones in other languages
 };
 
 Choice choose(const std::vector<Package>& packages, const Held& held, const RepairSource& source, uint32_t family, const Progress& progress) {
@@ -75,7 +77,7 @@ Choice choose(const std::vector<Package>& packages, const Held& held, const Repa
             auto& v = c->version.v;
             if (v[0] == 10 && v[1] == 0 && v[2] >= 10000 && v[2] <= 99999) families[v[2]]++;
             bool known = held.known.contains(knownKey(m));
-            if (!known && !same(c->language, L"none") && !same(c->language, L"en-us")) continue;
+            if (!known && !same(c->language, L"none") && !same(c->language, L"en-us")) { choice.foreign.insert(m); continue; }
             choice.picked[m] = &p;
             if (!known) fresh.insert(m);
         }
@@ -98,6 +100,7 @@ Choice choose(const std::vector<Package>& packages, const Held& held, const Repa
         }
     }
     for (auto& c : needOlder) { choice.picked.erase(c); choice.todo.erase(c); }
+    choice.absent = std::move(needOlder);
     for (auto& [c, package] : choice.picked) if (!held.files.contains(L"Manifests\\" + c + L".manifest")) choice.todo[c];
     return choice;
 }
@@ -201,9 +204,24 @@ void runAll(std::vector<Job>& jobs, const char* problem, const RepairSource& sou
 // What one load did
 struct Outcome { MoveResult moved; size_t skipped = 0; NameSet left; std::vector<std::wstring> components; };
 
+// "900 parts belong to features that this image does not have, and 85,125 to other languages. They are not in the source." "" if there are none
+std::wstring notTaken(size_t features, size_t languages) {
+    if (!features && !languages) return L"";
+    auto count = [](size_t n) {
+        auto s = std::to_wstring(n);
+        for (auto at = (int)s.size() - 3; at > 0; at -= 3) s.insert(at, 1, L',');
+        return s;
+    };
+    const size_t first = features ? features : languages;
+    return count(first) + (first == 1 ? L" part belongs" : L" parts belong") + (features ? L" to features that this image does not have" : L" to other languages") +
+        (features && languages ? L", and " + count(languages) + L" to other languages" : L"") + (features + languages == 1 ? L". It is" : L". They are") + L" not in the source.";
+}
+
 Outcome bringIn(const std::vector<Package>& packages, RepairSource& source, uint32_t family, Progress& progress) {
     auto held = readHeld(source, progress);
     auto choice = choose(packages, held, source, family, progress);
+    if (const auto text = notTaken(choice.absent.size(), choice.foreign.size()); !text.empty() && progress.log) progress.log(text);
+    if (progress.debug) for (auto& c : choice.absent) progress.debug(L"Not in this image: " + c);
     auto origin = unpackManifests(packages, choice, progress);
     auto jobs = rebuildJobs(choice, origin.manifests, held, source, progress);
     if (progress.log) progress.log(std::to_wstring(choice.picked.size()) + L" components needed, " + std::to_wstring(origin.manifests.size()) + L" not complete here yet, " + std::to_wstring(jobs.size()) + L" files to rebuild");
@@ -319,8 +337,11 @@ void addPackage(const std::wstring& file, RepairSource& source, Progress& progre
     }
     faultPoint(L"moved");
     recordLoad(build, kb, outcome.moved, outcome.skipped, file, id, outcome.components, source, progress);
-    if (!outcome.left.empty() && progress.warn)
-        progress.warn(std::to_wstring(outcome.left.size()) + L" components were left out" + wide(olderFileHint(source, family)) + L" First: " + *outcome.left.begin());
+    if (!outcome.left.empty()) {
+        const auto breakdown = groupLeftOut({outcome.left.begin(), outcome.left.end()});
+        if (progress.log) progress.log(L"Left out breakdown: " + breakdown);
+        if (progress.warn) progress.warn(std::to_wstring(outcome.left.size()) + L" components were left out" + wide(olderFileHint(source, family)) + L" First: " + *outcome.left.begin());
+    }
     if (progress.debug) for (auto& c : outcome.left) progress.debug(L"Left out: " + c);
 }
 

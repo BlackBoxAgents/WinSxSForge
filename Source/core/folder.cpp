@@ -7,6 +7,7 @@
 #include <winternl.h>
 #include <atomic>
 #include <mutex>
+#include <thread>
 
 #pragma comment(lib, "ntdll")
 
@@ -83,6 +84,25 @@ DWORD removeIn(HANDLE parent, const Entry& entry, std::wstring& at) {
     return error ? (at = joinPath(at, entry.name), error) : 0;
 }
 
+// remove: tries it once, returns 0 or the Windows error, and changes at to what could not be deleted
+template <class F> void insist(const std::wstring& path, const Progress* progress, std::chrono::milliseconds most, F remove) {
+    using Clock = std::chrono::steady_clock;
+    std::wstring last;
+    for (Clock::time_point until;; std::this_thread::sleep_for(std::chrono::milliseconds(100))) {
+        auto at = path;
+        const auto error = remove(at);
+        if (!error) return;
+        if (at != last) last = at, until = Clock::now() + most;                // what was in the way before is gone
+        // Another program, such as a virus scanner, has it open, or a deleted name stays until that is closed
+        const bool passes = error == ERROR_DIR_NOT_EMPTY || error == ERROR_SHARING_VIOLATION || error == ERROR_ACCESS_DENIED || error == ERROR_DELETE_PENDING;
+        if (!passes || Clock::now() >= until) {
+            const auto who = passes && most.count() ? usedBy({at}) : L"";
+            throw Error(errorText("Cannot delete", at, error) + (who.empty() ? "" : ". It is open in " + utf8(who)));
+        }
+        if (progress) progress->check();
+    }
+}
+
 std::wstring finalPath(HANDLE h, const std::wstring& path, DWORD form) {
     std::wstring real(32768, L'\0');
     const DWORD n = GetFinalPathNameByHandleW(h, real.data(), (DWORD)real.size(), form);
@@ -95,11 +115,25 @@ std::wstring finalPath(HANDLE h, const std::wstring& path, DWORD form) {
 
 void CloseHandleOf::operator()(void* h) const { CloseHandle(h); }
 
-HeldFolder::HeldFolder(const std::wstring& path) : path_(path) {
-    HANDLE h = CreateFileW(longPath(path).c_str(), kLook | DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (h != INVALID_HANDLE_VALUE) handle_.reset(h);
-    else if (const auto error = GetLastError(); !gone(error)) throw Error(errorText("Cannot delete", path, error));
-    if (handle_ && !isFolder(h)) handle_.reset();
+std::vector<uint8_t> thisUser() {
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return {};
+    KeptHandle kept(token);
+    alignas(TOKEN_USER) BYTE user[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+    DWORD size = sizeof user;
+    if (!GetTokenInformation(token, TokenUser, user, size, &size)) return {};
+    const auto sid = ((TOKEN_USER*)user)->User.Sid;
+    return {(BYTE*)sid, (BYTE*)sid + GetLengthSid(sid)};
+}
+
+HeldFolder::HeldFolder(const std::wstring& path, std::chrono::milliseconds most, const Progress* progress) : path_(path) {
+    insist(path, progress, most, [&](std::wstring&) -> DWORD {
+        HANDLE h = CreateFileW(longPath(path).c_str(), kLook | DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (h == INVALID_HANDLE_VALUE) return gone(GetLastError()) ? 0 : GetLastError();
+        handle_.reset(h);
+        return 0;
+    });
+    if (handle_ && !isFolder(handle_.get())) handle_.reset();
 }
 
 HeldFolder HeldFolder::in(const std::wstring& name) const {
@@ -116,17 +150,24 @@ std::vector<std::wstring> HeldFolder::names() const {
     return names;
 }
 
-void HeldFolder::remove(const std::wstring& name) const {
-    KeptHandle h;                                         // what it is, tells the handle
-    auto at = path_;
-    if (openIn(handle_.get(), name, FILE_READ_ATTRIBUTES, h)) h.reset();
-    const bool folder = h && isFolder(h.get());
-    h.reset();
-    if (auto error = removeIn(handle_.get(), {name, folder}, at)) throw Error(errorText("Cannot delete", at, error));
+void HeldFolder::remove(const std::wstring& name, const Progress* progress, std::chrono::milliseconds most) const {
+    insist(path_, progress, most, [&](std::wstring& at) {
+        KeptHandle h;                                     // what it is, tells the handle
+        if (openIn(handle_.get(), name, FILE_READ_ATTRIBUTES, h)) h.reset();
+        const bool folder = h && isFolder(h.get());
+        h.reset();
+        return removeIn(handle_.get(), {name, folder}, at);
+    });
 }
 
-void HeldFolder::remove() {
-    if (auto error = removeOpen(handle_.get())) throw Error(errorText("Cannot delete", path_, error));
+void HeldFolder::remove(std::chrono::milliseconds most) {
+    insist(path_, nullptr, most, [&](std::wstring& at) {
+        auto error = removeOpen(handle_.get());
+        std::vector<Entry> left;
+        if (error != ERROR_DIR_NOT_EMPTY || list(handle_.get(), left)) return error;
+        for (auto& e : left) if (auto why = removeIn(handle_.get(), e, at)) return why;
+        return removeOpen(handle_.get());
+    });
     handle_.reset();
 }
 
@@ -143,17 +184,6 @@ struct FreePrivate { void operator()(void* p) const { DestroyPrivateObjectSecuri
 using Security = std::unique_ptr<void, FreeLocal>;
 
 constexpr DWORD kChangeRights = READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES;
-
-std::vector<uint8_t> thisUser() {                         // its SID. Empty if Windows does not tell
-    HANDLE token = nullptr;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return {};
-    KeptHandle kept(token);
-    alignas(TOKEN_USER) BYTE user[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
-    DWORD size = sizeof user;
-    if (!GetTokenInformation(token, TokenUser, user, size, &size)) return {};
-    const auto sid = ((TOKEN_USER*)user)->User.Sid;
-    return {(BYTE*)sid, (BYTE*)sid + GetLengthSid(sid)};
-}
 
 bool isTrusted(PSID owner, PSID user) { return owner && (EqualSid(owner, user) || IsWellKnownSid(owner, WinBuiltinAdministratorsSid) || IsWellKnownSid(owner, WinLocalSystemSid)); }
 
@@ -311,7 +341,7 @@ KeptHandle guardFolder(const std::wstring& dir, Progress& progress) {
     if (error) return say(errorText("Cannot read the rights of", dir, error)), std::move(held);
     PSID owner = nullptr;
     BOOL standard, there = FALSE;
-    if (!GetSecurityDescriptorOwner(old.data(), &owner, &standard) || !isTrusted(owner, user)) refuse(" belongs to another user of this PC" + (owner ? utf8(nameOf(owner)) : "") + ", who can change what is in it.");
+    if (!GetSecurityDescriptorOwner(old.data(), &owner, &standard) || !isTrusted(owner, user)) refuse(" belongs to another user of this PC" + /* withoutNames in diag.cpp knows this text */ (owner ? utf8(nameOf(owner)) : "") + ", who can change what is in it.");
     if (!isFolder(held.get())) return say(utf8(dir) + " is a link. Its rights stay as they are."), std::move(held);
     if (!open(FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY, kAll) && GetLastError() == ERROR_ACCESS_DENIED) refuse(" cannot be used: you may only read there. It may be meant for another user of this PC.");
     if (isProtected(old.data())) return held;

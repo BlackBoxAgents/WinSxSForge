@@ -26,6 +26,6 @@ void addPackage(const std::wstring& file, RepairSource&, Progress&);
 // Script Add-Row: the line and the component list in the history, and the closing message
 void recordLoad(const std::wstring& build, const std::wstring& edition, const MoveResult&, uint64_t skipped, const std::wstring& shownAs, const std::wstring& id,
                 const std::vector<std::wstring>& components, RepairSource&, Progress&);
-int loadOrder(const std::wstring& file);                  // script Get-LoadOrder: images 0, then updates by the number of their servicing stack
+int loadOrder(const std::wstring& file);                  // script Get-LoadOrder: images 0, then updates by the number of their servicing stack, INT_MAX if they show none. See loadKey()
 
 }

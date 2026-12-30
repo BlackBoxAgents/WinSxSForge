@@ -24,15 +24,17 @@ public:
         Downloads dir{L""};
         std::function<std::vector<std::wstring>()> keep;  // files on the lists of updates to add
         std::function<std::vector<std::wstring>(Progress&)> made;               // files that the temporary folders were made of. On the thread for the network
+        int months = kDefaultMonths;                      // the default of the user
+        std::function<bool(int)> keepMonths;              // saves another one. false: it cannot be written
         std::function<bool()> reading;                    // whether files are looked into that can still come on that list
     };
     DownloadSheet(HWND owner, const Edition& e, Hooks hooks)
-        : Sheet(owner, L"Download updates - " + e.name + L" " + versionOf(e) + L" " + e.arch + L", build " + buildOf(e), 1180), versions_(catalogVersionsOf(e)), windows_(windowsName(e.build) + (versions_.size() == 1 ? L" " + versions_[0] : L"")), family_(familyOf(e.build)), hooks_(std::move(hooks)) {}
+        : Sheet(owner, L"Download updates - " + e.name + L" " + versionOf(e) + L" " + e.arch + L", build " + buildOf(e), 1330), windows_(windowsName(e.build) + (versionsOfFamily(familyOf(e.build)).size() == 1 ? L" " + versionOf(e) : L"")), family_(familyOf(e.build)), hooks_(std::move(hooks)) {}
     ~DownloadSheet() override { *open_ = false; }
     std::vector<std::wstring> chosen;                     // files to add
 private:
     enum class Work { None, Search, Get, Enqueue, Check, Compare, Bin };
-    static constexpr int kMonths[] = {3, kDefaultMonths, 12, 0}, kRow = 30;
+    static constexpr int kMonths[] = {3, kDefaultMonths, 12, 0}, kRow = 30, kHeading = -1, kOld = -2;             // kHeading, kOld: in lines_
     static constexpr int kBar[] = {IDC_DL_DEFAULT, IDC_DL_ALL, IDC_DL_NONE, 0, IDC_DL_VERIFY, IDC_DL_EXPLORE, IDC_DL_TWICE, IDC_DL_OLD};
 
     void make() override {
@@ -48,13 +50,15 @@ private:
         tool(IDC_DL_REFRESH, Icon::Refresh, L"Refresh");
         auto months = p.combo(IDC_DL_MONTHS, L"Months");
         for (auto t : {L"Last 3 months", L"Last 6 months", L"Last 12 months", L"All months"}) ComboBox_AddString(months, t);
-        ComboBox_SetCurSel(months, 1);
+        ComboBox_SetCurSel(months, (int)(std::ranges::find(kMonths, hooks_.months) - kMonths));
+        p.button(IDC_DL_MINE, Kind::Check, Icon::None, L"Make this my default");
         auto show = p.combo(IDC_DL_SHOW, L"State");
         for (auto t : {L"All", L"Not installed", L"Downloaded"}) ComboBox_AddString(show, t);
         ComboBox_SetCurSel(show, 1);
         Edit_SetCueBannerTextFocused(p.edit(IDC_DL_FIND, L"Search by KB number, build or name"), L"KB, build or name", TRUE);
         p.label(IDC_DL_COUNT, L"", {Tone::Mute});
         list_ = &p.grid(IDC_DL_LIST, L"Updates in the catalog", {{L"Update", false, 0, 110}, {L"Article"}, {L"Date"}, {L"Version"}, {L"Installed"}, {L"File"}, {L"Downloads folder", false, 270, 225}, {L"Size", true}}, kRow);
+        list_->onOpen = [this](int line) { if (line >= 0 && line < (int)lines_.size() && lines_[line] == kOld) oldOpen_ = !oldOpen_, showRows(); };
         list_->onTick = [this](int line) { if (auto r = rowAt(line)) r->ticked = !r->ticked, touched_ = true, showRows(); };
         p.label(IDC_DL_STATE, L"", {Tone::Mute, Font::Text, true, DT_CENTER});
         p.label(IDC_DL_NOTE, L"", {Tone::Mute, Font::Text, true});
@@ -82,12 +86,17 @@ private:
         y += 44;
         if (!fits) p.put(IDC_DL_REFRESH, x + w - refresh + 8, y, refresh, 36);             // on a small screen each row of buttons is one update less
         p.put(IDC_DL_MONTHS, x, y, 150, 36);
-        p.put(IDC_DL_SHOW, x + 158, y, 140, 36);
-        const int count = p.width(IDC_DL_COUNT), rest = w - 306 - (fits ? 0 : refresh);
+        const int mine = p.width(IDC_DL_MINE);
+        const bool beside = w - 306 - mine - 16 - (fits ? 0 : refresh) >= 140;                     // else it has the place of the next filter, and those are below
+        p.put(IDC_DL_MINE, x + 158, y + 4, mine, 28);
+        const int show = beside ? x + 158 + mine + 16 : x, find = show + 148;
+        if (!beside) y += 44;
+        p.put(IDC_DL_SHOW, show, y, 140, 36);
+        const int count = p.width(IDC_DL_COUNT), rest = x + w - find - (fits || !beside ? 0 : refresh);
         const bool counted = rest - count - 12 >= 140;    // the field needs the place more
         const int field = std::min(260, counted ? rest - count - 12 : rest);
-        p.field(IDC_DL_FIND, x + 306, y, field);
-        if (counted) p.put(IDC_DL_COUNT, x + 306 + field + 12, y + 7, count, 22);
+        p.field(IDC_DL_FIND, find, y, field);
+        if (counted) p.put(IDC_DL_COUNT, find + field + 12, y + 7, count, 22);
         y += 44;
         const int note = std::clamp(p.height(IDC_DL_NOTE, w), 22, 66), below = note + 6 + 10 + 36 + 16;           // a long note takes from the list, so that the window stays as high as it is
         const int high = std::clamp(room() - (y - top) - kHead - 16 - below, 36 + 4 * kRow + 6, 36 + 16 * kRow + 6 - (note - 22));
@@ -106,9 +115,10 @@ private:
         if ((code == CBN_SELCHANGE && (id == IDC_DL_MONTHS || id == IDC_DL_SHOW)) || (code == EN_CHANGE && id == IDC_DL_FIND)) return showRows();
         if (code != BN_CLICKED) return;
         switch (id) {
-        case IDC_DL_DEFAULT: touched_ = false, tickDefault(found_); return showRows();
-        case IDC_DL_ALL: for (int n : lines_) if (n >= 0) found_[n].ticked = found_[n].can(); touched_ = true; return showRows();
+        case IDC_DL_DEFAULT: touched_ = false, tickDefault(found_, hooks_.months); return showRows();
+        case IDC_DL_ALL: for (int n : lines_) if (n >= 0 && !std::ranges::count(old_, (size_t)n)) found_[n].ticked = found_[n].can(); touched_ = true; return showRows();
         case IDC_DL_NONE: for (auto& r : found_) r.ticked = false; touched_ = true; return showRows();
+        case IDC_DL_MINE: return makeDefault();
         case IDC_DL_VERIFY: return verify();
         case IDC_DL_EXPLORE: return hooks_.explore([this, open = open_](const std::wstring& why) { if (*open) say(why, Tone::Bad); });
         case IDC_DL_TWICE: return twice();
@@ -143,6 +153,14 @@ private:
         const auto all = board_->all();
         const auto done = std::ranges::count_if(all, [](auto& r) { return r.second.stage == Stage::Done || r.second.stage == Stage::Failed; });
         if (!stopping_) say((work_ == Work::Check ? L"Verifying: " : work_ == Work::Get ? L"Downloading from Microsoft: " : L"Getting the updates ready: ") + std::to_wstring(done) + L" of " + std::to_wstring(all.size()) + L" done");
+        showRows();
+    }
+
+    // Unchecked again, it is that of the program
+    void makeDefault() {
+        hooks_.months = Button_GetCheck(panel_.item(IDC_DL_MINE)) == BST_CHECKED && months() ? months() : kDefaultMonths;
+        if (!hooks_.keepMonths(hooks_.months)) say(L"This default cannot be saved. It is used until the program is closed.", Tone::Bad);
+        if (!touched_) tickDefault(found_, hooks_.months);
         showRows();
     }
 
@@ -203,9 +221,9 @@ private:
                 damaged_.clear();                         // the user can have replaced a file
                 rebuild();
                 std::wstring missing;
-                for (auto& text : {clock, emptyText(*odd, versions_), newWindowsText(*unknown)}) if (!text.empty()) missing += (missing.empty() ? L"" : L" ") + text;
-                const auto gone = goneText(*odd, versions_);
-                say((missing.empty() ? L"Each update repairs the PCs that are on its build. Uncheck those of builds that none of your PCs has. Files are saved in " + hooks_.dir.dir + L" and verified after the download." : missing) + (gone.empty() ? L"" : L" " + gone), missing.empty() ? Tone::Mute : Tone::Warn);
+                for (auto& text : {clock, emptyText(*odd, family_), newWindowsText(*unknown)}) if (!text.empty()) missing += (missing.empty() ? L"" : L" ") + text;
+                const auto gone = goneText(*odd, family_);
+                say((missing.empty() ? L"Each update repairs the PCs that are on its build. Uncheck those of builds that none of your PCs has. What is marked for other versions is not checked by itself, but Select all checks it too. Files are saved in " + hooks_.dir.dir + L" and verified after the download." : missing) + (gone.empty() ? L"" : L" " + gone), missing.empty() ? Tone::Mute : Tone::Warn);
             }
             else if (!entries_.empty()) say(empty_ + L" The list is the one from before.", Tone::Bad);
             showRows();
@@ -274,16 +292,22 @@ private:
             throwAway(*files, L"The same content stays in the folder once.");
         });
     }
-    void superseded() { throwAway(supersededFiles(found_), L"Newer updates replace them on an updated PC. But PCs that are still on one of these builds cannot be repaired completely from a new WIM without them. Keep them if you have such PCs."); }
+    int months() const { return kMonths[std::max(ComboBox_GetCurSel(panel_.item(IDC_DL_MONTHS)), 0)]; }
+    std::vector<std::wstring> oldFiles() const { return spared(supersededFiles(found_, old_)); }
+    void superseded() { throwAway(oldFiles(), L"They are of updates that are not from the last " + std::to_wstring(months()) + L" months. Newer updates replace them on an updated PC. But PCs that are still on one of these builds cannot be repaired completely from a new WIM without them. Keep them if you have such PCs."); }
+
+    std::vector<std::wstring> spared(std::vector<std::wstring> files) const {  // without those that are needed
+        std::erase_if(files, [keep = keep()](auto& f) { return std::ranges::any_of(keep, [&](auto& k) { return NoCaseEqual()(k, f); }); });
+        return files;
+    }
 
     void throwAway(std::vector<std::wstring> files, const std::wstring& why) {
-        auto spare = [&] { std::erase_if(files, [keep = keep()](auto& f) { return std::ranges::any_of(keep, [&](auto& k) { return NoCaseEqual()(k, f); }); }); };
-        spare();
+        files = spared(std::move(files));
         if (files.empty() || hooks_.reading()) return say(L"Nothing was deleted.");
         std::wstring names;
         for (auto& f : files) names += (names.empty() ? L"" : L"\n") + (NoCaseEqual()(folderOf(f), hooks_.dir.root) ? L"" : fileOf(folderOf(f)) + L"\\") + fileOf(f);
         if (!askUser(window_, {L"Move " + std::to_wstring(files.size()) + (files.size() == 1 ? L" file" : L" files") + L" to the Recycle Bin? " + why, names}, true)) return say(L"Nothing was deleted.");
-        spare();                                          // the list can have changed while the question was open
+        files = spared(std::move(files));                 // the list can have changed while the question was open
         if (hooks_.reading()) return say(L"Nothing was deleted.");
         struct Ended { size_t moved = 0, gone = 0; std::vector<std::wstring> stay; };
         auto ended = std::make_shared<Ended>();
@@ -318,8 +342,9 @@ private:
         const auto tone = r.can() ? Tone::Ink : Tone::Mute;
         GridRow g{r.title};
         g.indent = 24, g.tone = tone, g.tick = r.ticked, g.fixed = busy || !r.can();
-        g.after = r.listed ? L"- on the list" : r.installed ? L"" : r.older ? L"- older than the image" : L"";
+        g.after = !r.other.empty() ? L"- " + r.other + (r.listed ? L", on the list" : L"") : r.listed ? L"- on the list" : r.installed ? L"" : r.older ? L"- older than the image" : L"";
         g.tip = r.title;
+        if (!r.other.empty()) g.tip += L"\nIt is " + r.other + L", not for the version of the image. Check it if such PCs are repaired from this WIM.";
         if (r.listed) g.tip += L"\nIt is on the list of updates to add.";
         else if (!r.installed && r.older) g.tip += L"\nThe image has a newer one. To repair a PC that is still on this build, the WIM needs the files of this one.";
         else if (r.entry.kb == kCheckpointKb) g.tip += L"\nNewer updates build on it. It is downloaded with them.";
@@ -340,7 +365,10 @@ private:
     void showRows() {
         auto& p = panel_;
         const auto text = p.text(IDC_DL_FIND);
-        const auto shown = shownRows(found_, kMonths[std::max(ComboBox_GetCurSel(p.item(IDC_DL_MONTHS)), 0)], (Show)std::max(ComboBox_GetCurSel(p.item(IDC_DL_SHOW)), 0), text);
+        const auto show = (Show)std::max(ComboBox_GetCurSel(p.item(IDC_DL_SHOW)), 0);
+        auto shown = shownRows(found_, months(), show, text);
+        old_ = supersededRows(found_, months(), show, text);
+        std::erase_if(shown, [&](size_t n) { return std::ranges::count(old_, n) > 0; });           // a text finds them too
         const auto all = board_->all();
         lines_.clear();
         std::vector<GridRow> rows;
@@ -351,10 +379,21 @@ private:
                 if (std::exchange(first, false)) {
                     GridRow head{net ? L".NET Framework" : windows_ + L" - cumulative updates"};
                     head.tone = Tone::Mute;
-                    rows.push_back(std::move(head)), lines_.push_back(-1);
+                    rows.push_back(std::move(head)), lines_.push_back(kHeading);
                 }
                 rows.push_back(rowOf(found_[n], all)), lines_.push_back((int)n);
             }
+        }
+        if (!old_.empty()) {
+            uint64_t bytes = 0;
+            for (size_t n : old_) bytes += found_[n].entry.size;
+            const bool searched = text.find_first_not_of(L' ') != text.npos, open = oldOpen_ || searched;      // what a text finds is not hidden
+            GridRow head{L"Superseded, not from the last " + std::to_wstring(months()) + L" months - " + std::to_wstring(old_.size()) + (old_.size() == 1 ? L" update" : L" updates") + (bytes ? L", " + sizeText(bytes) : L"")};
+            head.tone = Tone::Mute;
+            if (!searched) head.open = open;
+            head.tip = L"Newer updates replace these on a PC that is updated. A PC that is still on one of their builds needs them in the WIM.";
+            rows.push_back(std::move(head)), lines_.push_back(kOld);
+            if (open) for (size_t n : old_) rows.push_back(rowOf(found_[n], all)), lines_.push_back((int)n), shown.push_back(n);
         }
         list_->set(std::move(rows));
         const bool build = text.find(L'.') != text.npos && text.find_first_not_of(L"0123456789. ") == text.npos;
@@ -365,10 +404,12 @@ private:
         const bool idle = work_ == Work::None, any = std::ranges::any_of(found_, &FoundRow::ticked);
         p.face(IDNO, Icon::None, idle || work_ == Work::Search ? L"Close" : L"Stop");
         p.enable(IDNO, !stopping_);
+        Button_SetCheck(p.item(IDC_DL_MINE), months() == hooks_.months);
+        p.enable(IDC_DL_MINE, idle && months());
         for (int id : {IDC_DL_DEFAULT, IDC_DL_ALL, IDC_DL_NONE}) p.enable(id, idle && !found_.empty());
         p.enable(IDC_DL_VERIFY, idle && std::ranges::any_of(found_, [](auto& r) { return !r.path.empty(); }));
         p.enable(IDC_DL_TWICE, idle && !reading_ && files_.size() > 1);
-        p.enable(IDC_DL_OLD, idle && !reading_ && !supersededFiles(found_).empty());
+        p.enable(IDC_DL_OLD, idle && !reading_ && !oldFiles().empty());
         p.enable(IDC_DL_REFRESH, idle);
         p.enable(IDC_DL_ENQUEUE, idle && any);
         p.enable(IDC_DL_GET, idle && std::ranges::any_of(found_, [](auto& r) { return r.ticked && r.file != FileState::Verified; }));
@@ -376,7 +417,6 @@ private:
         p.arrange();
     }
 
-    std::vector<std::wstring> versions_;                  // whose updates are for the image
     std::wstring windows_, empty_;                        // empty_: why the search found nothing
     uint32_t family_;
     Hooks hooks_;
@@ -386,7 +426,9 @@ private:
     std::vector<std::wstring> made_;                      // of hooks_.made, read together with files_
     std::vector<FoundRow> found_;
     std::set<std::wstring> damaged_, ticked_;             // paths; numbers
-    std::vector<int> lines_;                              // of the list: a row of found_, or -1 for a heading
+    std::vector<int> lines_;                              // of the list: a row of found_, or kHeading, or kOld for the heading that opens
+    std::vector<size_t> old_;                             // rows of found_ in the section Superseded
+    bool oldOpen_ = false;
     Grid* list_ = nullptr;
     Work work_ = Work::None;
     bool stopping_ = false, asking_ = false, touched_ = false, detailed_ = false, reading_ = false;
@@ -407,7 +449,9 @@ void Frame::openDownload() {
         hooks.run = [this](auto work, auto after) { post(Net, std::move(work), std::move(after)); };
         hooks.stop = [this] { workers_[Net]->cancel(); };
         hooks.explore = [this, dir = joinPath(choices_.downloads, updatesFolder(loaded_->edition))](auto failed) { openFolder(dir, false, choices_.downloads, std::move(failed)); };
-        hooks.rows = [this, here](auto& entries, auto& files) { return here() ? foundRows(entries, loaded_->edition, loaded_->details ? &*loaded_->details : nullptr, added_, files) : std::vector<FoundRow>(); };
+        hooks.rows = [this, here](auto& entries, auto& files) { return here() ? foundRows(entries, loaded_->edition, loaded_->details ? &*loaded_->details : nullptr, added_, files, choices_.months) : std::vector<FoundRow>(); };
+        hooks.months = choices_.months;
+        hooks.keepMonths = [this](int months) { choices_.months = months; return saveChoices(choices_); };
         hooks.detailed = [this, here] { return here() && loaded_->details.has_value(); };
         hooks.dir = {joinPath(choices_.downloads, updatesFolder(loaded_->edition)), choices_.downloads};
         hooks.keep = [this] { return listedFiles(added_, lists_, loaded_ ? loaded_->store : L""); };

@@ -195,6 +195,7 @@ LRESULT Frame::handle(UINT m, WPARAM w, LPARAM l) {
     case WM_CLOSE: close(); return 0;
     case WM_DESTROY: PostQuitMessage(0); return 0;
     case kNarrow: showHome(); return 0;
+    case kAi: aiNews(); return 0;
     case Worker::kDone: Worker::done(l); return 0;
     case Worker::kCall: Worker::call(l); return 0;
     case Worker::kAsk: question(l); return 0;
@@ -233,6 +234,7 @@ void Frame::created() {
     main_.button(IDC_COPY_STOP, Kind::Flat, Icon::Close, L"Cancel");
     for (auto p : {&home_, &updates_, &apply_, &copy_}) p->child(window_);     // after the bar in the order of the Tab key
     main_.label(IDC_STATUS, L"", {Tone::Ink, Font::Small});
+    main_.label(IDC_AI, L"", {Tone::Warn, Font::Small});
     main_.label(IDC_EDITION, L"", {Tone::Ink, Font::Small, false, DT_RIGHT});
     main_.layout = [this](int w, int h) { return layoutFrame(w, h); };
     main_.paintMore = [this](HDC dc) { paintCaption(dc); };
@@ -320,7 +322,9 @@ int Frame::layoutFrame(int w, int h) {
     if (w >= 900) p.put(IDC_SLIM, 8, end - 50, 42, 38);
 
     const int right = std::min(p.width(IDC_EDITION) + 4, w / 2);
-    p.put(IDC_STATUS, 16, end + 5, w - 48 - right, 22);
+    const int ai = ai_ ? p.width(IDC_AI) + 4 : 0;
+    if (ai) p.put(IDC_AI, w - 32 - right - ai, end + 5, ai, 22);
+    p.put(IDC_STATUS, 16, end + 5, w - 48 - right - (ai ? ai + 16 : 0), 22);
     p.put(IDC_EDITION, w - 16 - right, end + 5, right, 22);
 
     RECT area;
@@ -384,7 +388,7 @@ int Frame::menu(POINT p, std::initializer_list<std::pair<int, std::pair<Icon, co
         pictures.push_back(i.hbmpItem = iconBitmap(what.first, GetSystemMetricsForDpi(SM_CXSMICON, main_.dpi()) * 9 / 8));
         SetMenuItemInfoW(menu, id, FALSE, &i);
         // What cannot be done now is gray, as its button is
-        if (auto button = main_.item(id); button && !IsWindowEnabled(button)) EnableMenuItem(menu, id, MF_GRAYED);
+        if (auto button = main_.item(id); button ? !IsWindowEnabled(button) : id == IDC_UP_ERASE && !canErase()) EnableMenuItem(menu, id, MF_GRAYED);
     }
     SetForegroundWindow(window_);
     const int chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, p.x, p.y, 0, window_, nullptr);
@@ -405,12 +409,12 @@ void Frame::command(int id, int code) {
             if (code == EN_KILLFOCUS) askSpace();
             return;
         case IDC_TO:
-            (choices_.target == Target::Share ? choices_.share : choices_.folder) = cleanFolder(copy_.text(IDC_TO));
-            if (code == EN_CHANGE) copied_.clear(), showCopy();
+            if (code == EN_CHANGE) place_.dir = typedPlace(), copied_.clear(), changePlace(), showCopy();
             else saveChoices(choices_);
             return;
         case IDC_WIM: if (int i = ComboBox_GetCurSel(copy_.item(IDC_WIM)); code == CBN_SELCHANGE && i >= 0 && i < (int)wims_.size()) wim_ = wims_[i].path, copied_.clear(), lookAtWim(), showCopy(); return;
-        case IDC_TO_DRIVE: if (int i = ComboBox_GetCurSel(copy_.item(IDC_TO_DRIVE)); code == CBN_SELCHANGE && i >= 0 && i < (int)drives_.size()) drive_ = drives_[i].root, copied_.clear(), showCopy(); return;
+        case IDC_TO_DRIVE: if (int i = ComboBox_GetCurSel(copy_.item(IDC_TO_DRIVE)); code == CBN_SELCHANGE && i >= 0 && i < (int)drives_.size()) drive_ = drives_[i].root, place_.dir = withoutDrive(place_.dir), copied_.clear(), takeDrive(), changePlace(), saveChoices(choices_), showCopy(); return;
+        case IDC_DISM_MODE: if (int i = ComboBox_GetCurSel(copy_.item(IDC_DISM_MODE)); code == CBN_SELCHANGE && i >= 0 && i <= 2) repairMode_ = (RepairMode)i, showCopy(); return;
         }
         return;
     }
@@ -450,8 +454,10 @@ void Frame::command(int id, int code) {
         });
     case IDC_UP_DIR: return addUpdateDirectory();
     case IDC_UP_DOWNLOAD: return openDownload();
+    case IDC_UP_SXS: return addIsoSxs();
     case IDC_UP_WHERE: if (update_ >= 0 && update_ < (int)added_.size()) openFolder(added_[update_].info.file, true); return;
     case IDC_UP_OFF: return takeOff();
+    case IDC_UP_ERASE: return eraseUpdate();
     case IDC_UP_RESET: added_.clear(), update_ = -1; changedOrder(); return show();
 
     case IDC_PART_DISPLAY: case IDC_PART_EDITION: case IDC_PART_MMYY: case IDC_PART_MMDDYY: {
@@ -481,13 +487,31 @@ void Frame::command(int id, int code) {
         choices_.target = id == IDC_TO_SHARE ? Target::Share : id == IDC_TO_FOLDER ? Target::Folder : Target::Usb;
         copied_.clear();
         saveChoices(choices_);
+        showPlace();
         if (id == IDC_TO_USB) refreshDrives();
         return showCopy();
     case IDC_TO_BROWSE:
         return dialog([this] {
             auto folder = pickFolder(window_, L"Folder to copy the WIM to", target());
-            if (!folder.empty()) SetWindowTextW(copy_.item(IDC_TO), folder.c_str()), saveChoices(choices_);
+            if (folder.empty()) return;
+            if (choices_.target != Target::Usb) place_.dir = cleanFolder(folder);
+            else if (const auto why = pickedUsb(folder, drives_, drive_, place_.dir); !why.empty()) return showText(window_, L"This folder cannot be used.", why, false);
+            copied_.clear();
+            takeDrive();
+            changePlace();
+            saveChoices(choices_);
+            showCopy();
         });
+    case IDC_WITH_LIST: case IDC_RETIRE: case IDC_WITH_WINPE: case IDC_ALWAYS: case IDC_FORGET_PLACE: {
+        const bool on = Button_GetCheck(copy_.item(id)) == BST_CHECKED;
+        if (id == IDC_WITH_LIST) place_.list = on, copied_.clear(), changePlace();
+        else if (id == IDC_RETIRE) place_.retire = on, copied_.clear(), changePlace();
+        else if (id == IDC_WITH_WINPE) place_.winpeScript = on, copied_.clear(), changePlace();
+        else if (id == IDC_FORGET_PLACE) forgetPlace(choices_, family_, place_), always_ = false, showDrive();
+        else keepPlace(choices_, family_, place_, on), always_ = on && isSaved(choices_, family_, place_), showDrive();
+        if (!saveChoices(choices_)) log(L"The settings cannot be written.");
+        return showCopy();
+    }
     case IDC_COPY: case IDC_COPY_BAR: return copy();
     case IDC_COPY_STOP: return stop(Busy::Copy);
     }
@@ -495,7 +519,10 @@ void Frame::command(int id, int code) {
 
 void Frame::go(Page page) {
     if (!ready()) page = Page::Home;
-    if (std::exchange(page_, page) == page) return;
+    const auto from = std::exchange(page_, page);
+    if (from == page) return;
+    // That was one copy to another place, and the user has seen how it ended: the next time the page offers the saved one
+    if (from == Page::Copy && !always_ && hasPlace(choices_, family_) && busy_ != Busy::Copy && !copied_.empty() && copiedTone_ == Tone::Good) copied_.clear(), placeOf_.reset();
     if (page == Page::Home) refreshTemps();
     if (page == Page::Apply) askSpace();
     if (page == Page::Copy) refreshWims(), refreshDrives();
@@ -575,7 +602,9 @@ void Frame::showFrame() {
     if (button_ == LoadButton::Load) main_.face(IDC_LOAD, Icon::Load, L"Load"), main_.enable(IDC_LOAD, idle && !looking_ && can.load);
     else main_.face(IDC_LOAD, staging ? Icon::Close : Icon::Refresh, staging ? L"Cancel" : L"Unload"), main_.enable(IDC_LOAD, IsWindowEnabled(main_.item(IDC_UNLOAD)));
     main_.enable(IDC_COPY_BAR, IsWindowEnabled(copy_.item(IDC_COPY)));
+    main_.text(IDC_AI, !ai_ ? L"" : ai_->clients() ? L"AI is connected" : L"AI may read");
     main_.arrange();
+    tellAi();
 }
 
 void Frame::showNews() {
@@ -645,6 +674,7 @@ void Frame::dialog(std::function<void()> f) {
 
 void Frame::tell(const std::wstring& main, const std::wstring& more, bool good) {
     log(main + (more.empty() ? L"" : L"\n" + more));
+    if (!good) lastError_ = stamp() + L"  " + main + (more.empty() ? L"" : L" " + more), tellAi();
     dialog([=, this] { showText(window_, main, more, good); });
 }
 
@@ -688,6 +718,7 @@ void Frame::close() {
 void Frame::leave() {
     if (loaded_) takeChoices(), saveChoices(choices_);
     closing_ = true;
+    ai_.reset();
     RemovePropW(window_, instanceName().c_str());         // a second start waits until this one has ended
     dialogs_.clear();
     for (auto& w : workers_) w->cancel();
@@ -698,6 +729,11 @@ void Frame::leave() {
 }
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int show) {
+    // The setup looks for it when it cannot list the running programs, also those of another user of this PC. Setups up to 0.08 always do
+    SECURITY_ATTRIBUTES all{sizeof all};
+    ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:(A;;GA;;;WD)", SDDL_REVISION_1, &all.lpSecurityDescriptor, nullptr);
+    CreateMutexW(&all, FALSE, L"Global\\WinSxSForge");
+    for (int i = 1; i < __argc; i++) if (!wcscmp(__wargv[i], L"--ai")) return forge::runAi();
     if (forge::isSecondStart()) return 0;
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) return 1;
     forge::readTheme();
@@ -705,10 +741,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int show) {
     forge::watchForCrashes([] {
         MessageBoxW(nullptr, L"WinSxSForge has crashed and must close. A dump was saved.\n\nStart it again, open the menu at the top left, and choose Make a report.", L"WinSxSForge", MB_ICONERROR | MB_SETFOREGROUND);
     });
-    // The setup looks for it, so that it never replaces a program that is working, also for another user of this PC
-    SECURITY_ATTRIBUTES all{sizeof all};
-    ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:(A;;GA;;;WD)", SDDL_REVISION_1, &all.lpSecurityDescriptor, nullptr);
-    CreateMutexW(&all, FALSE, L"Global\\WinSxSForge");
     int code = 1;
     try { code = forge::Frame(show).run(); }
     catch (...) { MessageBoxW(nullptr, L"WinSxSForge cannot start. There may not be enough memory.", L"WinSxSForge", MB_ICONERROR); }

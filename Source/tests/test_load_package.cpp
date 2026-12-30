@@ -3,6 +3,7 @@
 #include "details.h"
 #include "loader.h"
 #include "signature.h"
+#include "tasks.h"
 #include "wim.h"
 #include <wimlib.h>
 #include <winioctl.h>
@@ -108,6 +109,38 @@ TEST(load_order) {
     putFile(dir + L"\\damaged.msu", "MSWIM but no more than that"); putFile(dir + L"\\other.CAB", "MSCF"); putFile(dir + L"\\short.msu", "M");
     for (auto name : {L"\\damaged.msu", L"\\other.CAB", L"\\short.msu", L"\\missing.msu"}) CHECK(loadOrder(dir + name) == INT_MAX);
     CHECK(loadOrder(dir + L"\\missing.wim") == 0 && loadOrder(dir + L"\\missing.iso") == 0);
+}
+
+TEST(load_order_of_updates) {                             // by the servicing stack, then by the build, then .NET by its version. The window and the loader give the same
+    auto dir = freshDir(L"load_order_all"), root = dir + L"\\RS";
+    fillSource(root);
+    int n = 0;
+    auto cab = [&](const char* package, const char* version, const char* kb) { return makeCab(dir + L"\\" + wide(kb), {{"update.mum", mum(package, version, kb)}, {utf8(comp(L"new" + std::to_wstring(++n), L"26100.5000")) + ".manifest", kEmpty}}); };
+    auto msu = [&](const char* version, const char* kb, bool stack) {
+        Patch p;
+        p.version = version, p.kb = kb;
+        p.pieces = {{utf8(comp(L"app", L"26100." + std::to_wstring(3000 + ++n))) + "\\n\\app.dll", withPrefix(makeDelta("", "new app"))}};
+        p.manifests = {{comp(L"app", L"26100." + std::to_wstring(3000 + n)), listing("app.dll", "new app")}};
+        if (stack) p.stack = makeCab(dir + L"\\ssu" + wide(kb), {{"update.mum", mum("Package_for_ServicingStack_2999", "26100.2999.1.1", "KB2999")}, {"x.manifest", "m"}});       // the same number for both
+        return p.save(dir + L"\\" + wide(kb));
+    };
+    // The newest first, and the file dates say the opposite of the versions
+    const std::vector<std::wstring> files{cab("Package_for_DotNetRollup_481", "10.0.10000.1", "KB7"), cab("Package_for_DotNetRollup_481", "10.0.9366.1", "KB6"), cab("Package_for_DotNetRollup_481", "10.0.9366.1", "KB5"),
+        cab("Package_for_RollupFix", "26100.10000.1.1", "KB4"), cab("Package_for_RollupFix", "26100.9999.1.1", "KB3"), msu("26100.3002.1.1", "KB2", true), msu("26100.3001.1.1", "KB1", true)};
+    for (size_t i = 0; i < files.size(); i++) fs::last_write_time(files[i], fs::file_time_type::clock::now() - std::chrono::hours(100 - i));
+    const std::wstring wanted = L"KB1 KB2 KB3 KB4 KB5 KB6 KB7 ";
+    Progress p;
+    std::vector<UpdateRow> list;
+    CHECK(addUpdates(list, peekAll(files, 26100, p), nullptr, 26100).added == files.size());
+    std::wstring shown, loaded;
+    for (auto& r : list) shown += r.info.kb + L" ";
+    if (shown != wanted) printf("  the window: %s\n", utf8(shown).c_str());
+    CHECK(shown == wanted);
+    RepairSource s(root, p);
+    CHECK(message([&] { loadFiles(files, s, p); }) == "(no Error)");
+    for (auto& r : s.history().rows()) loaded += r.edition + L" ";
+    if (loaded != wanted) printf("  the loader: %s\n", utf8(loaded).c_str());
+    CHECK(loaded == wanted);
 }
 
 TEST(package_load) {
@@ -700,16 +733,43 @@ TEST(package_component_list) {                            // the clean-up later 
     auto file = patch.save(dir);
     Progress p;
     std::string log;
-    p.warn = [&](const std::wstring& m) { log += utf8(m) + "\n"; };
+    p.log = p.warn = [&](const std::wstring& m) { log += utf8(m) + "\n"; };
+    std::string debug;
+    p.debug = [&](const std::wstring& m) { debug += utf8(m) + "\n"; };
     RepairSource s(root, p);
     addPackage(file, s, p);
     auto rows = s.history().rows();
-    CHECK(rows.size() == 1 && rows[0].skipped == 2);
+    CHECK(rows.size() == 1 && rows[0].skipped == 2);      // what the image does not have is said, and does not count as left out
+    CHECK(has(log, "\n1 part belongs to features that this image does not have, and 1 to other languages. They are not in the source.\n"));
+    CHECK(has(debug, ("Not in this image: " + utf8(server) + "\n").c_str()) && !has(debug, ("Not in this image: " + utf8(gone)).c_str()) && !has(debug, utf8(french).c_str()));
     auto list = s.history().componentsOf(rows.at(0)).names;
     CHECK(list.size() == 4);
     CHECK((std::set<std::wstring>(list.begin(), list.end()) == std::set<std::wstring>{app, whole, here, fresh}));
     CHECK(has(log, "2 components were left out because an older file they build on is missing. Put the KB5043080 MSU in the same folder and run this again. First: amd64_"));
     CHECK(!fs::exists(sxs + gone) && !fs::exists(sxs + L"Manifests\\" + gone + L".manifest") && text(sxs + here + L"\\h.dll").starts_with("DCS"));
+}
+
+TEST(package_parts_that_are_not_taken) {
+    auto dir = freshDir(L"package_not_taken"), root = dir + L"\\RS";
+    fillSource(root);
+    auto line = [&](int features, int languages) {
+        auto patch = small();
+        auto add = [&](const std::wstring& c) { patch.manifests[c] = listing("n.dll", "something newer"); patch.pieces.push_back({utf8(c) + "\\f\\n.dll", withPrefix(makeDelta("a file nobody has", "something newer"))}); };
+        for (int i = 0; i < features; i++) add(comp(L"feature" + std::to_wstring(i), L"26100.3000"));
+        for (int i = 0; i < languages; i++) add(comp(L"words" + std::to_wstring(i), L"26100.3000", L"de-DE"));
+        const auto name = std::to_wstring(features) + L"_" + std::to_wstring(languages);
+        auto file = patch.save(dir + L"\\" + name);
+        std::string found;
+        Progress p;
+        p.log = [&](const std::wstring& m) { if (m.find(L"not in the source") != m.npos) found += utf8(m); };
+        RepairSource s(root, p);
+        addPackage(file, s, p);
+        return found;
+    };
+    CHECK(line(0, 0) == "");
+    CHECK(line(2, 0) == "2 parts belong to features that this image does not have. They are not in the source.");
+    CHECK(line(0, 1) == "1 part belongs to other languages. It is not in the source.");
+    CHECK(line(3, 1200) == "3 parts belong to features that this image does not have, and 1,200 to other languages. They are not in the source.");
 }
 
 TEST(package_hints) {
@@ -812,6 +872,9 @@ TEST(package_peek) {
         CHECK(u.kb == L"KB4000" && u.version == L"10.0.9366.1" && u.package == L"Package_for_DotNetRollup_481" && u.dotnet && u.needed && u.ubr == 0 && u.title == L"2026-12 .NET Framework Security Update" && u.date == L"2026-12-04");
         CHECK(has(message([&] { peekUpdate(f, 28000, p); }), "This update is for 26100, a different Windows family than 10.0.28000."));
     }
+    // Those for 26H2 can name its own build
+    parent.replace(parent.find("26100"), 5, "26300");
+    CHECK(message([&] { CHECK(peekUpdate(makeCab(dir + L"\\net26", {{"update.mum", mum("Package_for_DotNetRollup_481", "10.0.9366.1", "KB4001", parent)}, {"x.manifest", "m"}}), 26100, p).kb == L"KB4001"); }) == "(no Error)");
     CHECK(!peekUpdate(makeCab(dir + L"\\safe", {{"update.mum", mum("Package_for_SafeOSDU", "26100.5000.1.1", "KB5000")}}), 26100, p).needed);
 
     CHECK(has(message([&] { peekUpdate(file, 28000, p); }), "This update is for 26100, a different Windows family than 10.0.28000."));

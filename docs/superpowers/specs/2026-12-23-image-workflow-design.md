@@ -28,7 +28,7 @@ The owner works with NTLite and wants the same way of working: add Windows image
 
 ## Safety
 
-- The program deletes a temporary folder only if it lies directly in the work folder and holds the marker file this program wrote. A link is never followed. `C:\Users\owner\RepairSource` has no marker and can never match.
+- The program deletes a temporary folder only if it lies directly in the work folder and holds the marker file this program wrote. A link is never followed. `C:\_batch\RepairSource` has no marker and can never match.
 - An image or update file is changed only by Rename and Delete.
 - The WIM is written as `<name>.tmp` beside its place, all data verified and its list compared with the folder, then renamed. An existing file of that name is replaced only after a yes. The same for a copy.
 - Stop, an error or a crash leave no half WIM under the final name. Process can be pressed again and goes on: updates that are in are skipped.

@@ -1,11 +1,14 @@
 #include "tasks.h"
 #include "copyfile.h"
 #include "download.h"
+#include "iso.h"
 #include "loader.h"
 #include "signature.h"
 #include "source.h"
 #include "version.h"
 #include "wimbuild.h"
+#include "wimlist.h"
+#include "workfolder.h"
 #include <winioctl.h>
 #include <algorithm>
 #include <atomic>
@@ -147,6 +150,33 @@ std::vector<Good> goodOnes() {                            // none if the list ca
     catch (const Error&) { return {}; }
 }
 
+// What a WIM of this program says it is made of. Empty if it is another one
+std::optional<WimList> listOf(const std::wstring& file) {
+    Progress quiet;                                       // also after a Cancel
+    Wim wim(file, quiet);
+    if (wim.images().size() != 1 || wim.name(1) != kRepairImage) return {};
+    auto list = listFrom(wim.description(1));
+    if (!list) return {};
+    list->id = wim.guid();
+    uint64_t size;
+    int64_t written = 0;
+    sizeAndTime(file, size, written);
+    const FILETIME f{(DWORD)written, (DWORD)(written >> 32)};
+    SYSTEMTIME utc{}, t{};
+    if (FileTimeToSystemTime(&f, &utc)) SystemTimeToTzSpecificLocalTime(nullptr, &utc, &t);
+    wchar_t text[32];
+    swprintf(text, std::size(text), L"%04d-%02d-%02d %02d:%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute);
+    list->made = text;
+    return list;
+}
+
+// "KB5143899 - 2026-12 Windows 11 Security Update (Windows, 26100.10253)"
+std::wstring listLine(const Row& row, const std::vector<UpdateInfo>& known) {
+    const auto u = std::ranges::find_if(known, [&](auto& o) { return same(o.file, row.source) || (!o.kb.empty() && o.kb == row.edition); });
+    const bool dotnet = u != known.end() ? u->dotnet : _wtoi(row.build.c_str()) < 10000;
+    return (u != known.end() ? lineOf(*u) : row.edition.empty() ? fileOf(row.source) : row.edition) + L" (" + (dotnet ? L".NET" : L"Windows") + L", " + row.build + L")";
+}
+
 bool onUsb(const std::wstring& root) {
     HANDLE h = CreateFileW((L"\\\\.\\" + root.substr(0, 2)).c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
@@ -265,6 +295,7 @@ BuildResult runBuild(const BuildOrder& order, Progress& progress, const Ask& ask
     // The folder does not count as whole from the first file that an update moves in to the last, so that half of one is never used after a power cut
     bool half = false;
     LostFiles losses;
+    std::vector<std::wstring> left;                       // for the list of patches
     bool adding = false;                                  // what an update leaves out is counted below, in words for this window
     progress.warn = [&](const std::wstring& text) {
         if (!adding) r.remarks.push_back(text);
@@ -371,7 +402,7 @@ BuildResult runBuild(const BuildOrder& order, Progress& progress, const Ask& ask
                     failed.erase(i);
                     throw Error("The temporary folder is not whole any more, and will be staged again: only a part of " + utf8(line) + " was added. " + utf8(why));
                 }
-                const bool checkpoint = same(update.kb, kCheckpointKb);
+                const bool checkpoint = isKnownCheckpoint(update.kb);
                 if (!inTheWay && !checkpoint) return;
                 const auto answer = ask({line + (complete ? L" could not be added. Try again?" : L" was added only in part. Try again?"),
                     why + (complete ? L"" : L"\n\nIf you stop now, the temporary folder has to be made again.") + (complete && checkpoint ? L"\n\nThe updates after it build on this one. Without it, many of their files are left out." : L""), true, complete});
@@ -412,8 +443,9 @@ BuildResult runBuild(const BuildOrder& order, Progress& progress, const Ask& ask
                     for (size_t n = again[0] + 1; n < i; n++) if (steps[n].kind == StepKind::Add && std::ranges::find(again, n) == again.end())
                         if (std::ranges::any_of(listed, [&](auto& row) { return row.skipped && same(row.source, order.updates[steps[n].of].file); })) add(n);
                 }
+                for (auto& [n, f] : failed) left.push_back(f.what + L" was not added");
                 for (auto& row : source->history().rows()) if (row.skipped)
-                    r.remarks.push_back((row.edition.empty() ? fileOf(row.source) : row.edition) + L": " + std::to_wstring(row.skipped) + (row.skipped == 1 ? L" file was" : L" files were") + L" left out, because older versions that they build on are not in this image");
+                    r.remarks.push_back(left.emplace_back((row.edition.empty() ? fileOf(row.source) : row.edition) + L": " + std::to_wstring(row.skipped) + (row.skipped == 1 ? L" file was" : L" files were") + L" left out, because older versions that they build on are not in this image"));
                 begin(i);
                 // They could not be written down, so checkStore does not know of them
                 if (half && !losses.empty()) throw Error("Files were missing in the temporary folder, so it will be staged again. Press Process again.");
@@ -422,6 +454,7 @@ BuildResult runBuild(const BuildOrder& order, Progress& progress, const Ask& ask
                     std::wstring text;
                     for (auto& m : missing) text += (text.empty() ? L"" : L"\n") + m;
                     r.remarks.insert(r.remarks.end(), missing.begin(), missing.end());
+                    left.insert(left.end(), missing.begin(), missing.end());
                     if (!ask({L"The WinSxS folder is not complete. Build the WIM all the same?", text})) throw Cancelled{};
                 }
                 at(i, missing.empty() ? StepState::Done : StepState::Failed);
@@ -448,6 +481,24 @@ BuildResult runBuild(const BuildOrder& order, Progress& progress, const Ask& ask
         r.end = BuildResult::End::Made;
         // From here on the WIM is there, whatever else goes wrong
         if (r.wim != order.wim) r.remarks.push_back(L"There is another " + fileOf(order.wim) + L", which was not replaced. The new WIM is " + fileOf(r.wim));
+        const auto text = listPath(r.wim);
+        try {
+            auto list = listOf(r.wim);
+            if (!list) throw Error("The WIM does not say what is in it.");
+            list->later = false, list->left = left, list->updates.clear();
+            // The WIM is made, so Stop only leaves the checksum out
+            Progress sum;
+            sum.step = [&](const std::wstring&, uint64_t done, uint64_t total) { progress.check(); if (progress.step) progress.step(L"Checksum of the WIM", done, total); };
+            try { list->sha256 = wide(sha256File(r.wim, &sum)); }
+            catch (const Cancelled&) { r.remarks.push_back(L"The list of patches has no checksum of the WIM, because you stopped."); }
+            for (auto& row : source->history().rows()) if (isUpdateName(row.source)) list->updates.push_back(listLine(row, order.updates));
+            writeList(text, listText(*list, r.wim));
+        }
+        catch (const std::exception& e) {
+            r.remarks.push_back(L"The list of patches was not written beside the WIM: " + oneLine(e));
+            // One that is there is of the WIM before
+            try { if (listedWim(text)) DeleteFileW(longPath(text).c_str()); } catch (const Error&) {}
+        }
         try { markWimMade(*source, r.wim); }
         catch (const std::exception& e) { r.remarks.push_back(L"The temporary folder does not know that its WIM was made: " + oneLine(e)); }
         catch (const Cancelled&) {}
@@ -500,7 +551,45 @@ BuildResult runBuild(const BuildOrder& order, Progress& progress, const Ask& ask
     return r;
 }
 
-Copied runCopy(const std::wstring& wim, const std::wstring& dir, Progress& progress, const Ask& ask) {
+namespace {
+
+struct OldWim { std::wstring path, id, made, keep; };       // keep: why it is still needed, "" if the new one has all that it has
+
+// Older by the time when it was made, which a copy keeps. Another version or edition of Windows is another WIM
+std::vector<OldWim> olderWims(const std::wstring& dir, const std::wstring& exclude, const WimList& current) {
+    std::vector<OldWim> found;
+    for (auto& w : wimsIn(dir)) {
+        if (same(w.path, exclude)) continue;
+        try {
+            const auto info = listOf(w.path);
+            if (!info || !same(info->edition, current.edition) || info->made >= current.made) continue;
+            std::wstring keep = info->build == current.build ? L"" : L"was made from an image of another build, " + info->build;
+            for (auto& u : info->updates) if (keep.empty() && !std::ranges::count(current.updates, u)) keep = L"has " + u + L", which the new one does not have";
+            found.push_back({w.path, info->id, info->made, keep});
+        }
+        catch (const std::exception&) {}                  // unreadable or not ours: leave untouched
+    }
+    return found;
+}
+
+constexpr const wchar_t* kWinpeScriptName = L"Repair-OfflineWinPE.ps1";
+constexpr const char* kWinpeScriptHeader = "# WinSxSForge WinPE offline repair helper";
+
+bool isOurWinpeScript(const std::wstring& file) {
+    if (!present(file)) return true;
+    try {
+        auto data = readFile(file);
+        return std::string_view(reinterpret_cast<const char*>(data.data()), data.size()).starts_with(kWinpeScriptHeader);
+    }
+    catch (const Error&) { return false; }
+}
+
+}
+
+Copied runCopy(const std::wstring& wim, const std::wstring& dir, Progress& progress, const Ask& answer, bool list, const std::function<void()>& still, bool retire, bool winpeScript, const std::function<bool(const std::wstring&)>& bin) {
+    // A question can stay open for hours. Afterwards another drive can be there
+    auto ask = [&](const Question& q) { const bool yes = !!answer(q); if (yes && still) still(); return yes; };
+    if (still) still();
     if (!present(wim)) throw Error("This WIM is not there any more: " + utf8(wim));
     if (same(folderOf(wim), dir)) throw Error("The WIM is in this folder already. Choose another one.");
     requireNotTemporary(dir);
@@ -509,10 +598,97 @@ Copied runCopy(const std::wstring& wim, const std::wstring& dir, Progress& progr
     if (auto why = copyProblem(fileSystemOf(dir), sizeOf(wim), free ? *free : UINT64_MAX); !why.empty()) throw Error(why);
     if (const auto who = whoMayChange(dir); !who.empty() && !ask({who + L" can change files in this folder. Copy the WIM there all the same?",
         dir + L"\n\nAnyone who gets there could replace the WIM, and Windows would then be repaired with files that are not Microsoft's. If this is a share, its own rights can be stricter or not: they cannot be seen from here."})) return {joinPath(dir, fileOf(wim)), true};
-    const auto to = joinPath(dir, fileOf(wim));
-    const bool there = present(to);
-    if (there && !ask({L"There is already a file of this name. Replace it?", to + L"\n\nIt stays as it is until the copy is complete and compared."})) return {to, true};
-    return {copyChecked(wim, dir, progress, there)};
+    const auto to = joinPath(dir, fileOf(wim)), text = listPath(to), beside = listPath(wim);
+    Copied done;
+    std::optional<WimList> known;
+    std::wstring why = L"This WIM does not say what is in it.";
+    try { known = listOf(wim); }
+    catch (const std::exception& e) { why = oneLine(e); }
+    if (list && !known) list = false, done.remark = L"There is no list of patches: " + why;
+    bool unread = false;
+    auto idIn = [&](const std::wstring& file) -> std::optional<std::wstring> { try { return listedWim(file); } catch (const Error&) { unread = true; return {}; } };              // one that cannot be read is not known to be ours
+    const auto old = idIn(text);
+    const std::wstring cannot = unread ? fileOf(text) + L" cannot be read, so it is not known which WIM it is about." : L"";
+    auto toRetire = retire && known ? olderWims(dir, to, *known) : std::vector<OldWim>{};
+    std::wstring kept;                                    // said after the copy
+    std::erase_if(toRetire, [&](auto& o) { if (!o.keep.empty()) kept += L" " + fileOf(o.path) + L" stays: it " + o.keep + L"."; return !o.keep.empty(); });
+    // stale: a list of this program that is about another WIM. It must not stay beside this one
+    const bool there = present(to), listThere = present(text), stale = old && (!known || *old != known->id);
+    if (there || (list && listThere) || stale) {
+        const bool both = there && list && listThere;
+        Question q{both ? L"There are already files of these names. Replace them?" : there || list ? L"There is already a file of this name. Replace it?" : L"There is a list of patches of another WIM. Delete it?"};
+        if (there) q.more = to;
+        if (list && listThere) q.more += (there ? L"\n" : L"") + text;
+        if (!q.more.empty()) q.more += both ? L"\n\nThey stay as they are until the copies are complete and compared." : L"\n\nIt stays as it is until the copy is complete and compared.";
+        if (list && listThere && !old) q.more += L"\n\n" + (cannot.empty() ? fileOf(text) + L" was not written by this program." : cannot);
+        if (!list && stale) q.more += (there ? L"\n\n" : L"") + text + L" is the list of patches of another WIM, so it is deleted.";
+        if (!ask(q)) return {to, true};
+    }
+    // Shares and USB sticks have no Recycle Bin
+    const bool toBin = bin && GetDriveTypeW(joinPath(volumeOf(dir), L"").c_str()) == DRIVE_FIXED;
+    if (!toRetire.empty()) {
+        Question q{toRetire.size() == 1 ? L"Remove this older WIM after the copy?" : L"Remove these " + std::to_wstring(toRetire.size()) + L" older WIMs after the copy?"};
+        for (auto& o : toRetire) q.more += (q.more.empty() ? L"" : L"\n") + o.path + L" (made " + o.made + L")";
+        q.more += std::wstring(L"\n\nThis is done only when the new copy is complete and compared. ") + (toBin ? L"What is removed goes to the Recycle Bin." : L"What is removed is deleted for good, because there is no Recycle Bin there.") + L" With No the new WIM is copied, and nothing is removed.";
+        if (!ask(q)) toRetire.clear();
+    }
+    done.file = copyChecked(wim, dir, progress, there, still);
+    // The WIM is there now, whatever becomes of its list, helper script, or retiring older WIMs
+    if (list) try {
+        WorkFolder work(true);
+        auto from = beside;
+        if (idIn(beside) != known->id) writeList(from = joinPath(work.path, fileOf(text)), listText(*known, wim));
+        done.list = copyChecked(from, dir, progress, listThere, still);
+    }
+    catch (const Cancelled&) { done.remark = L"The list of patches was not copied, because you stopped."; }
+    catch (const std::exception& e) { done.remark = L"The list of patches was not copied: " + oneLine(e); }
+    if (!list && !cannot.empty()) done.remark += (done.remark.empty() ? L"" : L" ") + cannot + L" It stays there.";
+    auto drop = [&](const std::wstring& file) {
+        try { if (still) still(); }
+        catch (const Error&) { return false; }
+        return DeleteFileW(longPath(file).c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND;
+    };
+    if (stale && done.list.empty() && !drop(text)) done.remark += (done.remark.empty() ? L"" : L" ") + fileOf(text) + L" there is of another WIM, and could not be deleted.";
+    if (winpeScript) try {
+        if (still) still();
+        const auto scriptPath = joinPath(dir, kWinpeScriptName);
+        if (!isOurWinpeScript(scriptPath)) done.remark += (done.remark.empty() ? L"" : L" ") + std::wstring(kWinpeScriptName) + L" there was not written by this program, so it stays as it is.";
+        else {
+            const auto temp = scriptPath + kPart;
+            writeFlushed(temp, winpeRepairScript());
+            if (DWORD err = moveFile(temp, scriptPath, MOVEFILE_WRITE_THROUGH | MOVEFILE_REPLACE_EXISTING)) {
+                DeleteFileW(longPath(temp).c_str());
+                throw Error(errorText("Cannot write", scriptPath, err));
+            }
+            done.script = scriptPath;
+        }
+    }
+    catch (const std::exception& e) { done.remark += (done.remark.empty() ? L"" : L" ") + std::wstring(kWinpeScriptName) + L" was not written: " + oneLine(e); }
+    auto say = [&](const std::wstring& text) { done.remark += (done.remark.empty() ? L"" : L" ") + text; };
+    if (!kept.empty()) say(kept.substr(1));
+    // false: for good, though the disk has a Recycle Bin
+    auto remove = [&](const std::wstring& file) {
+        if (still) still();
+        if (toBin) return bin(file);
+        if (!DeleteFileW(longPath(file).c_str())) throw Error(errorText("Cannot delete", file, GetLastError()));
+        return true;
+    };
+    for (auto& o : toRetire) {
+        bool gone = false;
+        try {
+            progress.check();
+            // The copy took minutes: meanwhile another WIM can have this name
+            if (const auto now = listOf(o.path); !now || now->id != o.id) throw Error("It is another WIM now.");
+            const bool as = remove(o.path);
+            gone = true;
+            done.retired.push_back(o.path);
+            if (!as) say(fileOf(o.path) + L" was deleted for good, because the Recycle Bin has no room for that much.");
+            if (const auto its = listPath(o.path); listedWim(its) == o.id) remove(its);
+        }
+        catch (const Cancelled&) { say(fileOf(o.path) + (gone ? L" was removed, but not its list of patches." : L" was not removed.")); }
+        catch (const std::exception& e) { say(fileOf(o.path) + (gone ? L" was removed, but not its list of patches: " : L" was not removed: ") + oneLine(e)); }
+    }
+    return done;
 }
 
 void renameImage(const std::wstring& from, const std::wstring& to) { if (auto e = moveFile(from, to)) throw Error(errorText("Cannot rename", from, e)); }
@@ -540,6 +716,84 @@ std::vector<std::wstring> dropDownloads(const std::wstring& dir, int days, const
     }
     catch (const Error& e) { if (progress.log) progress.log(L"The list of downloads: " + wide(e.what())); }           // nothing is deleted that is not on it
     return gone;
+}
+
+void noteCheckpoint(const std::wstring& fileName, Progress& progress) {
+    std::lock_guard lock(ownLock);
+    try {
+        auto text = loadList(L"checkpoints.txt");
+        std::set<std::wstring> entries;
+        for (size_t at = 0; at < text.size();) {
+            const auto end = std::min(text.find('\n', at), text.size());
+            auto line = wide(std::string_view(text).substr(at, end - at));
+            while (!line.empty() && (line.back() == L'\r' || line.back() == L' ')) line.pop_back();
+            if (!line.empty()) entries.insert(line);
+            at = end + 1;
+        }
+        auto lowerOf = [](std::wstring s) { for (auto& c : s) c = (wchar_t)towlower(c); return s; };
+        const auto base = lowerOf(fileOf(fileName));
+        const size_t before = entries.size();
+        if (!base.empty()) entries.insert(base);
+        static const std::wregex kbRe(LR"(kb\d{6,8})", std::regex::icase);
+        std::wsmatch m;
+        if (std::regex_search(base, m, kbRe)) entries.insert(lowerOf(m[0].str()));
+        if (entries.size() == before) return;
+        std::string out;
+        for (auto& e : entries) out += utf8(e) + "\n";
+        saveList(L"checkpoints.txt", out);
+    }
+    catch (const std::exception& e) { if (progress.log) progress.log(L"The list of checkpoints: " + wide(e.what())); }
+}
+
+std::vector<std::wstring> sxsNetFx3In(const std::wstring& dir) {
+    std::vector<std::wstring> found;
+    if (dir.empty()) return found;
+    const std::wstring pattern = dir.starts_with(L"\\\\.\\") ? joinPath(dir, L"*.cab") : longPath(joinPath(dir, L"*.cab"));
+    WIN32_FIND_DATAW d{};
+    HANDLE h = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &d, FindExSearchNameMatch, nullptr, 0);
+    if (h == INVALID_HANDLE_VALUE) return found;
+    do {
+        if (d.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+        std::wstring low = d.cFileName;
+        for (auto& c : low) c = (wchar_t)towlower(c);
+        if (low.find(L"netfx3-ondemand-package") == low.npos) continue;
+        // Neutral (~~.cab) or en-us (~en-us~.cab) only; skip other language resource CABs
+        if (low.ends_with(L"~~.cab") || low.find(L"~en-us~") != low.npos) found.push_back(joinPath(dir, d.cFileName));
+    } while (FindNextFileW(h, &d));
+    FindClose(h);
+    std::ranges::sort(found);
+    return found;
+}
+
+std::vector<std::wstring> extractIsoNetFx3(const std::wstring& isoPath, const std::wstring& destDir, Progress& progress) {
+    progress.check();
+    MountedIso iso(isoPath);
+    const auto sxs = iso.sxsDir();
+    if (sxs.empty()) return {};
+    const auto cabs = sxsNetFx3In(sxs);
+    if (cabs.empty()) return {};
+    makeDirs(destDir);
+    std::vector<std::wstring> out;
+    for (auto& src : cabs) {
+        progress.check();
+        const auto dst = joinPath(destDir, fileOf(src));
+        WIN32_FILE_ATTRIBUTE_DATA sa{}, da{};
+        const bool sameSize = GetFileAttributesExW(src.c_str(), GetFileExInfoStandard, &sa) &&
+            GetFileAttributesExW(longPath(dst).c_str(), GetFileExInfoStandard, &da) &&
+            sa.nFileSizeHigh == da.nFileSizeHigh && sa.nFileSizeLow == da.nFileSizeLow;
+        if (!sameSize) {
+            if (progress.log) progress.log(L"Copying .NET 3.5 package from ISO: " + fileOf(src));
+            const auto temp = dst + kPart;
+            if (!CopyFileW(src.c_str(), longPath(temp).c_str(), FALSE)) throw Error(errorText("Cannot copy", src, GetLastError()));
+            SetFileAttributesW(longPath(temp).c_str(), FILE_ATTRIBUTE_NORMAL);
+            if (DWORD err = moveFile(temp, dst, MOVEFILE_WRITE_THROUGH | MOVEFILE_REPLACE_EXISTING)) {
+                DeleteFileW(longPath(temp).c_str());
+                throw Error(errorText("Cannot put in place", dst, err));
+            }
+        }
+        out.push_back(dst);
+    }
+    return out;
 }
 
 void noteUpdates(const std::vector<std::wstring>& files, bool mine, Progress& progress) {
@@ -741,6 +995,7 @@ std::vector<Fetched> fetchRows(const std::vector<Wanted>& all, const Downloads& 
         }
         for (auto& f : files) {
             const bool own = (size_t)(&f - files.data()) >= others;
+            if (!own) noteCheckpoint(f.name, mine);
             const auto of = own ? part : PartOf{};
             std::mutex* one;
             { std::lock_guard l(lock); one = &names[f.name]; }
@@ -824,11 +1079,25 @@ std::wstring whatIsIn(const std::wstring& file, Progress& progress) {
     return L"";
 }
 
+namespace {
+
+struct NoMessages {                                       // of Windows, about a card reader without a card
+    DWORD old = 0;
+    NoMessages() { SetThreadErrorMode(SEM_FAILCRITICALERRORS, &old); }
+    ~NoMessages() { SetThreadErrorMode(old, nullptr); }
+};
+
+}
+
+void requireDrive(const std::wstring& root, uint32_t serial) {
+    NoMessages quiet;
+    DWORD now = 0;
+    if (!GetVolumeInformationW(root.c_str(), nullptr, 0, &now, nullptr, nullptr, nullptr, 0) || now != serial) throw Error("There is another drive, or none, at " + utf8(root) + " now. Choose the drive again.");
+}
+
 std::vector<Drive> usbDrives() {
     std::vector<Drive> drives;
-    DWORD old = 0;
-    SetThreadErrorMode(SEM_FAILCRITICALERRORS, &old);     // no message about a card reader without a card
-    struct End { DWORD old; ~End() { SetThreadErrorMode(old, nullptr); } } end{old};
+    NoMessages quiet;
     for (DWORD all = GetLogicalDrives(), i = 0; i < 26; i++) {
         if (!(all >> i & 1)) continue;
         Drive d{std::wstring(1, (wchar_t)(L'A' + i)) + L":\\"};
@@ -836,15 +1105,22 @@ std::vector<Drive> usbDrives() {
         if ((type != DRIVE_REMOVABLE && type != DRIVE_FIXED) || !onUsb(d.root)) continue;
         wchar_t name[MAX_PATH + 1] = L"";
         ULARGE_INTEGER free{}, total{};
-        if (!GetVolumeInformationW(d.root.c_str(), name, MAX_PATH + 1, nullptr, nullptr, nullptr, nullptr, 0) || !GetDiskFreeSpaceExW(d.root.c_str(), &free, &total, nullptr)) continue;
+        DWORD serial = 0;
+        if (!GetVolumeInformationW(d.root.c_str(), name, MAX_PATH + 1, &serial, nullptr, nullptr, nullptr, 0) || !GetDiskFreeSpaceExW(d.root.c_str(), &free, &total, nullptr)) continue;
         d.name = name;
+        d.serial = serial;
         d.free = free.QuadPart;
         d.total = total.QuadPart;
+        d.fs = fileSystemOf(d.root);
         drives.push_back(d);
     }
     return drives;
 }
 
-std::wstring textOf(const Drive& d) { return d.root.substr(0, 2) + L"  " + (d.name.empty() ? L"USB drive" : d.name) + L" (" + sizeText(d.total) + L", " + sizeText(d.free) + L" free)"; }
+std::wstring textOf(const Drive& d) {
+    const std::wstring fs = d.fs.empty() ? L"" : d.fs + L", ";
+    const std::wstring warn = d.fs.starts_with(L"FAT") ? L" - max 4 GB" : L"";
+    return d.root.substr(0, 2) + L"  " + (d.name.empty() ? L"USB drive" : d.name) + L" (" + fs + sizeText(d.total) + L", " + sizeText(d.free) + L" free" + warn + L")";
+}
 
 }

@@ -1,4 +1,5 @@
 #include "loader.h"
+#include "details.h"
 #include "iso.h"
 #include <windows.h>
 #include <algorithm>
@@ -23,12 +24,17 @@ void loadFiles(const std::vector<std::wstring>& files, RepairSource& source, Pro
     source.requireReady();
     auto hasExtension = [](const std::wstring& file, const wchar_t* extension) { return NoCaseEqual()(std::filesystem::path(file).extension().wstring(), extension); };
     // Images first, then updates by version: later ones build on files from KB5043080, whatever the file dates are
-    std::vector<std::tuple<int, uint64_t, std::wstring>> sorted;
+    auto isUpdate = [&](const std::wstring& file) { return hasExtension(file, L".msu") || hasExtension(file, L".cab"); };
+    const bool several = std::ranges::count_if(files, isUpdate) > 1;           // only then does it matter what is in them
+    std::vector<std::tuple<LoadKey, uint64_t, std::wstring>> sorted;
     for (auto& f : files) {
         progress.check();
         WIN32_FILE_ATTRIBUTE_DATA a{};                    // a missing file is reported when it is loaded
         GetFileAttributesExW(longPath(f).c_str(), GetFileExInfoStandard, &a);
-        sorted.emplace_back(loadOrder(f), (uint64_t)a.ftLastWriteTime.dwHighDateTime << 32 | a.ftLastWriteTime.dwLowDateTime, f);
+        LoadKey key{isUpdate(f) ? 3 : 0};
+        if (several && isUpdate(f)) try { key = loadKey(peekUpdate(f, 0, progress), loadOrder(f)); }
+            catch (const std::exception&) {}              // a damaged file is reported when it is loaded, too
+        sorted.emplace_back(key, (uint64_t)a.ftLastWriteTime.dwHighDateTime << 32 | a.ftLastWriteTime.dwLowDateTime, f);
     }
     std::ranges::sort(sorted);
 
@@ -37,7 +43,7 @@ void loadFiles(const std::vector<std::wstring>& files, RepairSource& source, Pro
     for (auto& [order, time, file] : sorted) {
         progress.check();
         try {
-            if (hasExtension(file, L".msu") || hasExtension(file, L".cab")) addPackage(file, source, progress);
+            if (isUpdate(file)) addPackage(file, source, progress);
             else if (hasExtension(file, L".iso")) {
                 MountedIso iso(file);
                 addImage(iso.installImage(), file, source, progress);

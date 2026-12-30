@@ -89,11 +89,14 @@ TEST(flow_choices_are_remembered) {
     Folder f(L"flow_choices");
     auto c = loadChoices();
     CHECK(c.work.ends_with(L":\\WinSxSForge\\Work") && c.downloads.ends_with(L":\\Temp\\WinSxSForge\\Downloads") && c.saveIn.ends_with(L":\\WinSxSForge\\WIM"));
-    CHECK(c.keepDays == 30 && c.downloadDays == 0 && c.naming == Naming{} && settingsProblem(c).empty());
-    c.work = L"D:\\W"; c.keepDays = 0; c.downloadDays = 90; c.proxy = L"proxy:8080"; c.naming = {L"", VersionPart::None, false, DatePart::None}; c.target = Target::Usb; c.share = L"\\\\s\\x"; c.folder = L"E:\\b";
+    CHECK(c.keepDays == 30 && c.downloadDays == 0 && c.months == 6 && c.naming == Naming{} && settingsProblem(c).empty());
+    c.work = L"D:\\W"; c.keepDays = 0; c.downloadDays = 90; c.months = 12; c.proxy = L"proxy:8080"; c.naming = {L"", VersionPart::None, false, DatePart::None}; c.target = Target::Usb; c.share = L"\\\\s\\x"; c.folder = L"E:\\b";
     CHECK(saveChoices(c));
     auto d = loadChoices();
-    CHECK(d.work == c.work && d.keepDays == 0 && d.downloadDays == 90 && d.proxy == c.proxy && d.naming == c.naming && d.target == Target::Usb && d.share == c.share && d.folder == c.folder);
+    CHECK(d.work == c.work && d.keepDays == 0 && d.downloadDays == 90 && d.months == 12 && d.proxy == c.proxy && d.naming == c.naming && d.target == Target::Usb && d.share == c.share && d.folder == c.folder);
+    const auto own = defaultChoices();                    // whatever is saved
+    CHECK(own.keepDays == 30 && own.downloadDays == 0 && own.months == 6 && own.proxy.empty() && own.work.ends_with(L":\\WinSxSForge\\Work") && own.downloads.ends_with(L":\\Temp\\WinSxSForge\\Downloads") && own.saveIn.ends_with(L":\\WinSxSForge\\WIM"));
+    for (auto bad : {L"0", L"7", L"x"}) CHECK(saveSetting(L"DownloadMonths", bad) && loadChoices().months == 6);
     c.work = L"x"; CHECK(!settingsProblem(c).empty());
     c.work = c.downloads; CHECK(!settingsProblem(c).empty());
     c.work = L"D:\\W"; c.proxy = L"http://me:secret@proxy:80"; CHECK(!settingsProblem(c).empty());
@@ -217,6 +220,7 @@ CatalogEntry entry(const wchar_t* title, const wchar_t* kb, uint32_t ubr, const 
 const std::vector<CatalogEntry> kCatalog{entry(L"2026-12 Preview Cumulative Update for Windows 11 version 26H2 for x64-based Systems (KB1) (26300.10300)", L"KB1", 10300, "2026-12-22", {L"26H2"}, true), entry(L"2026-12 Security", L"KB2", 10253, "2026-12-18"),
     entry(L"2026-12", L"KB3", 10251, "2026-12-09"), entry(L"2026-12", L"KB5135566", 10248, "2026-12-09"), entry(L"2026-11", L"KB5", 10075, "2026-11-20", {}, true),
     entry(L"2026-12 NET", L"KB6", 0, "2026-12-09", {L"26H2"}, false, true), entry(L"2026-11 NET", L"KB7", 0, "2026-11-09", {L"25H2", L"26H2"}, false, true)};
+std::vector<std::wstring> old(const std::vector<FoundRow>& rows) { return supersededFiles(rows, supersededRows(rows, 1, Show::All, L"")); }
 TEST(flow_found_in_the_catalog) {
     auto d = details();
     auto rows = foundRows(kCatalog, kPro, &d, {}, {{L"D:\\D\\windows11.0-kb2-x64.msu"}, {L"D:\\D\\Windows11.0-KB3-arm64.msu"}, {L"D:\\D\\windows11.0-kb7-x64 (1).msu"}, {L"D:\\D\\windows11.0-kb7-x64.msu", true}});
@@ -224,25 +228,52 @@ TEST(flow_found_in_the_catalog) {
     CHECK(rows[1].ticked && rows[1].file == FileState::Unverified && is(rows[1].path, L"D:\\D\\windows11.0-kb2-x64.msu") && rows[1].coveredBy.empty());
     CHECK(rows[2].ticked && rows[2].can() && rows[2].coveredBy == L"KB2" && rows[2].file == FileState::None);          // the one on the disk is for ARM
     CHECK(rows[3].installed && !rows[3].can() && !rows[4].installed && rows[4].older && rows[4].ticked && rows[4].can());      // PCs on its build need it
-    CHECK(rows[5].ticked && rows[6].ticked && rows[6].coveredBy == L"KB6" && rows[6].file == FileState::Verified && is(rows[6].path, L"D:\\D\\windows11.0-kb7-x64.msu"));
+    CHECK(rows[5].ticked && rows[6].ticked && rows[6].coveredBy.empty() && rows[6].file == FileState::Verified && is(rows[6].path, L"D:\\D\\windows11.0-kb7-x64.msu"));
     std::vector<UpdateRow> list{update(L"KB2", L"p", L"1")};
     rows = foundRows(kCatalog, kPro, &d, list, {});
     CHECK(rows[1].listed && !rows[1].can() && !rows[1].ticked && rows[2].ticked);
     CHECK(foundRows({entry(L"x", L"KB8", 10248, "2026-12-01")}, kPro, nullptr, {}, {})[0].installed);      // the build of the image itself
 }
-TEST(flow_updates_of_another_version) {                   // 0.01 ticked the .NET update of 26H2 for an image of 25H2
+TEST(flow_updates_of_another_version) {                   // shown and named, but not ticked: 0.01 ticked the .NET update of 26H2 for an image of 25H2
     const auto pro25 = edition(L"Professional", L"Windows 11 Pro", 26200, 8037);
     std::vector<CatalogEntry> all{entry(L"2026-12 Cumulative Update", L"KB5143899", 10253, "2026-12-11", {L"24H2", L"25H2", L"26H2"}), entry(L"NET 26H2", L"KB5137299", 0, "2026-12-08", {L"26H2"}, false, true),
         entry(L"2026-12 Cumulative Update for .NET Framework 3.5 and 4.8.1 for Windows 11, version 24H2 for x64 (KB5137282)", L"KB5137282", 0, "2026-12-08", {L"24H2", L"25H2"}, false, true)};
     auto rows = foundRows(all, pro25, nullptr, {}, {});
-    CHECK(rows.size() == 2 && rows[0].ticked && rows[1].entry.kb == L"KB5137282" && rows[1].ticked && is(rows[1].title, L"2026-12 Cumulative Update for .NET"));       // all rows fit, so a title names no version
-    CHECK(foundRows(all, kPro, nullptr, {}, {}).at(1).entry.kb == L"KB5137299");
+    CHECK(rows.size() == 3 && rows[0].ticked && rows[0].other.empty() && rows[2].ticked && rows[2].other.empty() && is(rows[2].title, L"2026-12 Cumulative Update for .NET"));
+    CHECK(rows[1].can() && !rows[1].ticked && is(rows[1].other, L"for 26H2 PCs"));
+    tickDefault(rows, 6);
+    CHECK(!rows[1].ticked && rows[2].ticked);
+    CHECK(foundRows({entry(L"2026-12 Preview", L"KB1", 10300, "2026-12-22", {L"26H2"}, true)}, pro25, nullptr, {}, {}).at(0).version == L"26300.10300");
+    rows = foundRows(all, kPro, nullptr, {}, {});
+    CHECK(rows.size() == 3 && rows[1].ticked && rows[1].other.empty() && !rows[2].ticked && is(rows[2].other, L"for 24H2 and 25H2 PCs"));
+    auto d = details();                                   // the .NET update of the image says nothing about those for other versions
+    d.updates.push_back({L"Package_for_DotNetRollup_481", L"KB5137290", L"", L"10.0.9366.1", PackageState::Installed});
+    rows = foundRows(all, kPro, &d, {}, {});
+    CHECK(rows[2].entry.kb == L"KB5137282" && !rows[2].older && !rows[1].older);
+}
+TEST(flow_newer_updates_of_another_version) {             // they replace nothing on the PCs of this one
+    const auto pro24 = edition(L"Professional", L"Windows 11 Pro", 26100, 8037);
+    auto net = [](const char* date, const wchar_t* kb, std::vector<std::wstring> versions) { return entry((wide(date).substr(0, 7) + L" Cumulative Update for .NET Framework 3.5 and 4.8.1 for Windows 11").c_str(), kb, 0, date, std::move(versions), false, true); };
+    auto covered = [&](const std::vector<CatalogEntry>& all) { std::wstring s; for (auto& r : foundRows(all, pro24, nullptr, {}, {})) s += r.coveredBy + L"|"; return s; };
+    CHECK(is(covered({net("2026-12-08", L"KB9", {L"26H2"}), net("2026-11-10", L"KB8", {L"24H2", L"25H2"}), net("2026-10-13", L"KB7", {L"24H2"}), net("2026-10-13", L"KB6", {L"26H2"})}), L"||KB8|KB9|"));
+    // One for several versions is replaced when each of them has a newer one
+    CHECK(is(covered({net("2026-12-08", L"KB9", {L"26H2"}), net("2026-11-10", L"KB8", {L"24H2", L"25H2"}), net("2026-10-13", L"KB7", {L"24H2", L"25H2", L"26H2"})}), L"||KB8|"));
+    CHECK(is(covered({net("2026-12-08", L"KB9", {L"26H2"}), net("2026-10-13", L"KB7", {L"25H2", L"26H2"}), net("2026-10-13", L"KB5", {})}), L"|||"));
+}
+TEST(flow_same_version_of_another_update) {               // the .NET updates of 24H2 and 26H2 can have the same package and version, and not the same files
+    auto a = update(L"KB5137282", L"Package_for_DotNetRollup_481", L"10.0.9366.1"), b = update(L"KB5137299", L"Package_for_DotNetRollup_481", L"10.0.9366.1");
+    CHECK(!sameUpdate(a.info, b.info));
+    std::vector<UpdateRow> list{a};
+    CHECK(addUpdates(list, {{b}, {}}, nullptr, 26100).added == 1 && list.size() == 2);
+    b.info.kb.clear();                                    // not known
+    CHECK(sameUpdate(a.info, b.info));
 }
 TEST(flow_updates_of_23h2) {                              // its images say 22621, and no title has a build number
     auto e = edition(L"Professional", L"Windows 11 Pro", 22621, 2861);
     const std::vector<CatalogEntry> all{entry(L"2024-02 Cumulative Update for Windows 11 Version 23H2 for x64-based Systems (KB30)", L"KB30", 0, "2024-02-13", {L"22H2", L"23H2"}), entry(L"2024-01 Cumulative Update for Windows 11 Version 23H2 for x64-based Systems (KB20)", L"KB20", 0, "2024-01-09", {L"23H2"}),
         entry(L"2023-12 Cumulative Update for Windows 11 Version 23H2 for x64-based Systems (KB10)", L"KB10", 0, "2023-12-12", {L"23H2"}), entry(L"2023-11 Cumulative Update for Windows 11 Version 23H2 for x64-based Systems (KB9)", L"KB9", 0, "2023-11-14", {L"23H2"})};
-    CHECK(foundRows(all, e, nullptr, {}, {}).size() == 1);
+    auto first = foundRows(all, e, nullptr, {}, {});
+    CHECK(first.size() == 4 && first[0].other.empty() && is(first[1].other, L"for 23H2 PCs") && first[0].ticked && !first[1].ticked);
     e.version = L"23H2";
     ImageDetails d;
     d.readable = true;
@@ -251,6 +282,19 @@ TEST(flow_updates_of_23h2) {                              // its images say 2262
     CHECK(rows.size() == 4 && rows[2].installed && rows[3].older && !rows[1].older && !rows[0].older);
     CHECK(rows[0].coveredBy.empty() && rows[1].coveredBy == L"KB30" && rows[3].coveredBy == L"KB30" && is(rows[0].title, L"2024-02 Cumulative Update"));
     CHECK(!foundRows(all, e, nullptr, {}, {})[3].older);   // not known without the details
+}
+TEST(flow_months_of_the_version_of_the_image) {           // 23H2 still gets updates when those of 22H2 have ended
+    auto e = edition(L"Professional", L"Windows 11 Pro", 22621, 1);
+    e.version = L"22H2";
+    const std::vector<CatalogEntry> all{entry(L"2026-11 A", L"KB11", 0, "2026-11-10", {L"23H2"}), entry(L"2025-10 B", L"KB10", 0, "2025-10-14", {L"22H2", L"23H2"}), entry(L"2025-09 C", L"KB9", 0, "2025-09-09", {L"22H2", L"23H2"}), entry(L"2025-07 D", L"KB7", 0, "2025-07-08", {L"22H2", L"23H2"})};
+    using V = std::vector<size_t>;
+    auto rows = foundRows(all, e, nullptr, {}, {}, 3);
+    CHECK(rows.size() == 4 && !rows[0].ticked && rows[1].ticked && rows[2].ticked && !rows[3].ticked);
+    CHECK((shownRows(rows, 3, Show::NotInstalled, L"") == V{0, 1, 2}) && (supersededRows(rows, 3, Show::All, L"") == V{3}));
+    rows = foundRows({all[0]}, e, nullptr, {}, {}, 3);    // none for the image: the newest that there is
+    CHECK((shownRows(rows, 3, Show::All, L"") == V{0}) && !rows[0].ticked);
+    rows = foundRows({all[0], entry(L"2026-07 for others", L"KB8", 0, "2026-07-14", {L"23H2"}), entry(L"no date", L"KB5", 0, "", {L"22H2"})}, e, nullptr, {}, {}, 3);
+    CHECK((shownRows(rows, 3, Show::All, L"") == V{0, 2}));
 }
 TEST(flow_updates_of_windows_10) {                        // it comes with .NET 4.8, and has three kinds of updates for it
     const auto ten = edition(L"Professional", L"Windows 10 Pro", 19041, 508);
@@ -281,6 +325,13 @@ TEST(flow_filters_of_the_catalog) {
     CHECK((shownRows(rows, 3, Show::NotInstalled, L" kb4 ") == V{3}) && (shownRows(rows, 3, Show::Downloaded, L"2024-11 d") == V{3}) && shownRows(rows, 0, Show::All, L"KB9").empty());
     CHECK(shownRows({}, 6, Show::All, L"").empty());
     CHECK(rows[0].ticked && rows[1].ticked && !rows[2].ticked && !rows[3].ticked && rows[4].ticked);   // the default: what the filters show at first
+    auto ticked = [&] { V all; for (size_t i = 0; i < rows.size(); i++) if (rows[i].ticked) all.push_back(i); return all; };
+    tickDefault(rows, 3);                                 // the months that the user has chosen
+    CHECK((ticked() == V{0, 1, 4}));
+    tickDefault(rows, 14);
+    CHECK((ticked() == V{0, 1, 3, 4}));
+    rows = foundRows(all, edition(L"Core", L"Windows 11 Home", 26100, 301), nullptr, {}, {}, 2);
+    CHECK((ticked() == V{0, 4}));
 }
 TEST(flow_found_by_its_build) {
     const std::vector<CatalogEntry> all{entry(L"2026-11 A", L"KB100", 9711, "2026-11-11"), entry(L"2025-09 B", L"KB200", 8037, "2025-09-09"), entry(L"NET", L"KB300", 0, "2026-11-11", {}, false, true)};
@@ -308,12 +359,16 @@ TEST(flow_what_is_checked) {
     CHECK(is(checkedText(rows, {0, 1}), L"Nothing is checked."));
 }
 TEST(flow_months_without_updates) {
-    using V = std::vector<std::wstring>;
-    CHECK(is(emptyText({{L"25H2", "2026-12"}}, V{L"25H2"}), L"The catalog gave nothing for 2026-12. Refresh asks again."));
-    CHECK(is(emptyText({{L"20H2", ""}, {L"22H2", "2026-11"}, {L"22H2", "2026-12"}, {L"22H2", "2023-12", true}}, V{L"20H2", L"22H2"}), L"The catalog gave nothing for 20H2, 2026-11 to 2026-12. Refresh asks again."));
-    CHECK(is(emptyText({{L"24H2", "2026-11"}, {L"25H2", "2026-08", true}}, V{L"25H2"}), L""));               // the list has only updates for the version of the image. What Microsoft took back does not come back
-    CHECK(is(goneText({{L"22H2", "2024-12", true}, {L"22H2", "2023-12", true}, {L"22H2", "2024-01", true}, {L"22H2", "2026-12"}, {L"23H2", "2023-10", true}}, V{L"22H2"}), L"Microsoft no longer offers the updates of 2023-12 to 2024-01, 2024-12."));
-    CHECK(goneText({{L"22H2", "2026-12"}}, V{L"22H2"}).empty());
+    CHECK(is(emptyText({{L"26H1", "2026-12"}}, 28000), L"The catalog gave nothing for 2026-12. Refresh asks again."));
+    CHECK(is(emptyText({{L"20H2", ""}, {L"22H2", "2026-11"}, {L"22H2", "2026-12"}, {L"22H2", "2023-12", true}}, 19041), L"The catalog gave nothing for 20H2, 2026-11 to 2026-12. Refresh asks again."));      // of Windows 10 a month is that of all versions
+    CHECK(is(emptyText({{L"24H2", "2026-11"}, {L"24H2", "2026-12"}, {L"25H2", "2026-08", true}, {L"26H2", "2026-12"}}, 26100), L"The catalog gave nothing for 24H2 2026-11 to 2026-12, 26H2 2026-12. Refresh asks again."));               // What Microsoft took back does not come back
+    CHECK(emptyText({{L"23H2", "2026-11"}, {L"25H2", "2026-08", true}}, 26100).empty());
+    CHECK(is(goneText({{L"22H2", "2024-12", true}, {L"22H2", "2023-12", true}, {L"22H2", "2024-01", true}, {L"22H2", "2026-12"}, {L"26H1", "2023-10", true}}, 19041), L"Microsoft no longer offers the updates of 2023-12 to 2024-01, 2024-12."));
+    CHECK(is(goneText({{L"23H2", "2023-10", true}, {L"22H2", "2024-12", true}}, 22621), L"Microsoft no longer offers the updates of 22H2 2024-12, 23H2 2023-10."));
+    CHECK(goneText({{L"22H2", "2026-12"}}, 22621).empty());
+}
+TEST(flow_names_of_versions) {
+    CHECK(is(versionsText({L"26H2"}, L"or"), L"26H2") && is(versionsText({L"24H2", L"25H2"}, L"and"), L"24H2 and 25H2") && is(versionsText({L"24H2", L"25H2", L"26H2"}, L"or"), L"24H2, 25H2 or 26H2"));
 }
 TEST(flow_date_of_the_pc_is_wrong) {
     CHECK(clockText("2026-12-26", kCatalog, 26100).empty() && clockText("2026-12-22", kCatalog, 26100).empty() && clockText("2026-12-26", {}, 26100).empty());
@@ -325,12 +380,12 @@ TEST(flow_files_of_several_updates) {                     // KB10 is made of two
     OnDisk one{L"D:\\P\\kb11-x64.msu", true, {{L"KB10", 2}, {L"KB11", 1}}}, two{L"D:\\P\\kb12-x64.msu", true, {{L"KB10", 2}}};
     auto rows = foundRows(all, kPro, nullptr, {}, {one, two});
     CHECK(rows[1].file == FileState::Verified && rows[1].path == one.path && rows[1].more == std::vector<std::wstring>{two.path} && rows[2].path == one.path && rows[2].more.empty());
-    CHECK((supersededFiles(rows) == std::vector<std::wstring>{one.path, two.path}));
+    CHECK((old(rows) == std::vector<std::wstring>{one.path, two.path}));
     CHECK(foundRows(all, kPro, nullptr, {}, {one})[1].file == FileState::None && foundRows(all, kPro, nullptr, {}, {one, one})[1].file == FileState::None);     // one is gone
     two.verified = false;
     CHECK(foundRows(all, kPro, nullptr, {}, {one, two})[1].file == FileState::Unverified);
     rows[2].coveredBy.clear();                            // a file that another update still needs stays
-    CHECK(supersededFiles(rows) == std::vector<std::wstring>{two.path});
+    CHECK(old(rows) == std::vector<std::wstring>{two.path});
 }
 TEST(flow_files_of_an_update_that_was_changed) {         // KB10 was made of more files. Now it can be one with its own number
     const std::vector<CatalogEntry> all{entry(L"2026-11 NET", L"KB10", 0, "2026-11-10", {}, false, true)};
@@ -352,6 +407,17 @@ TEST(flow_files_on_the_lists) {
     check.info.file = L"D:\\mine.msu", check.info.kb = kCheckpointKb;            // the user has added it under another name
     CHECK((notListed({L"D:\\root\\family\\" + name, L"D:\\new.msu"}, {check}) == std::vector<std::wstring>{L"D:\\new.msu"}));
 }
+TEST(flow_deleting_the_file_of_an_update) {
+    const auto u = update(L"KB1", L"p", L"1").info;
+    CHECK(whyNotDeleted(u, {}, {}).empty() && whyNotDeleted(u, {L"D:\\P\\KB2.msu"}, {L"D:\\image.iso"}).empty());
+    CHECK(is(whyNotDeleted(u, {L"d:\\p\\kb1.MSU"}, {}), L"It is on the list of another image, too. Take it off there first."));
+    CHECK(is(whyNotDeleted(u, {}, {L"d:\\p\\kb1.MSU"}), L"It is in a temporary WinSxS folder. If that folder has to be made again, the file is needed. Delete the folder on Home first."));
+    auto check = u;
+    check.kb = kCheckpointKb;
+    CHECK(is(whyNotDeleted(check, {}, {}), L"Newer updates build on KB5043080."));
+    check.kb.clear(), check.file = L"D:\\P\\windows11.0-kb5043080-x64_95.msu";
+    CHECK(!whyNotDeleted(check, {}, {}).empty());
+}
 TEST(flow_recycle_bin) {
     const std::vector<std::wstring> one{L"D:\\P\\a.msu"}, two{L"D:\\P\\a.msu", L"D:\\P\\b.msu"};
     CHECK(is(binText(1, 0, {}, false, L""), L"1 file was moved to the Recycle Bin."));
@@ -367,8 +433,22 @@ TEST(flow_downloads_that_are_superseded) {
     auto file = [](const wchar_t* kb) { return OnDisk{std::wstring(L"D:\\P\\") + kb + L"-x64.msu"}; };
     std::vector<UpdateRow> list{update(L"KB4", L"p", L"1")};
     auto rows = foundRows(all, edition(L"Core", L"Windows 11 Home", 26200, 9750), nullptr, list, {file(L"kb1"), file(L"kb2"), file(L"kb3"), file(L"kb4"), file(L"kb5043080")});
-    CHECK(supersededFiles(rows) == std::vector<std::wstring>{L"D:\\P\\kb3-x64.msu"});      // not the checkpoint, which newer ones build on
-    CHECK(supersededFiles(foundRows({all[0], all[4]}, kPro, nullptr, {}, {file(L"kb1"), file(L"kb5043080")})).empty());
+    CHECK(old(rows) == std::vector<std::wstring>{L"D:\\P\\kb3-x64.msu"});      // not the checkpoint, which newer ones build on
+    CHECK(old(foundRows({all[0], all[4]}, kPro, nullptr, {}, {file(L"kb1"), file(L"kb5043080")})).empty());
+}
+TEST(flow_superseded_section) {                           // what a newer one replaces and is older than the months that are shown
+    const std::vector<CatalogEntry> all{entry(L"2026-12 new", L"KB1", 9900, "2026-12-08"), entry(L"2026-07 in the months", L"KB2", 9800, "2026-07-14"), entry(L"2026-06 A", L"KB3", 9700, "2026-06-09"), entry(L"2026-05 B", L"KB4", 9600, "2026-05-12"), entry(L"2026-04 on the list", L"KB5", 9500, "2026-04-14"),
+        entry(L"2024-09", L"KB5043080", 0, "2024-09-10"), entry(L"no date", L"KB6", 0, ""), entry(L"2026-03 NET", L"KB7", 0, "2026-03-10", {}, false, true), entry(L"2026-02 NET", L"KB8", 0, "2026-02-10", {}, false, true), entry(L"2026-04 NET for others", L"KB9", 0, "2026-04-14", {L"26H2"}, false, true)};
+    auto file = [](const wchar_t* kb) { return OnDisk{std::wstring(L"D:\\P\\") + kb + L"-x64.msu", true}; };
+    auto rows = foundRows(all, edition(L"Core", L"Windows 11 Home", 26100, 9600), nullptr, {update(L"KB5", L"p", L"1")}, {file(L"kb2"), file(L"kb3"), file(L"kb4"), file(L"kb5"), file(L"kb7"), file(L"kb8")});
+    using V = std::vector<size_t>;
+    CHECK((supersededRows(rows, 6, Show::All, L"") == V{2, 3, 8}));            // not the newest of its kind, one on the list, the checkpoint, or one of which nobody knows how old it is
+    CHECK((supersededRows(rows, 12, Show::All, L"").empty()) && supersededRows(rows, 0, Show::All, L"").empty());
+    CHECK((supersededRows(rows, 3, Show::All, L"") == V{1, 2, 3, 8}));
+    CHECK((supersededRows(rows, 6, Show::NotInstalled, L"") == V{2, 8}) && (supersededRows(rows, 6, Show::Downloaded, L" kb4") == V{3}));      // by the same filters as the others, and a text looks through all
+    CHECK((supersededFiles(rows, V{2, 8}) == std::vector<std::wstring>{L"D:\\P\\kb3-x64.msu", L"D:\\P\\kb8-x64.msu"}) && supersededFiles(rows, {}).empty());
+    rows[1].more = {L"D:\\P\\kb3-x64.msu"};             // it is replaced too, but not in the section
+    CHECK((supersededFiles(rows, V{2, 8}) == std::vector<std::wstring>{L"D:\\P\\kb8-x64.msu"}));
 }
 // As the catalog gives them: before 2025-07-22 no title has a build number
 const std::vector<CatalogEntry> k24{entry(L"2026-12 Cumulative Update for Windows 11, version 24H2 for x64-based Systems (KB5143899) (26100.10253)", L"KB5143899", 10253, "2026-12-11", {L"24H2"}),
@@ -379,7 +459,7 @@ const std::vector<CatalogEntry> k24{entry(L"2026-12 Cumulative Update for Window
 TEST(flow_the_checkpoint_has_no_number) {
     const std::vector<OnDisk> files{{L"D:\\P\\windows11.0-kb5062553-x64_ab.msu"}, {L"D:\\P\\windows11.0-kb5043080-x64_95.msu"}};
     auto rows = foundRows(k24, edition(L"Core", L"Windows 11 Home", 26100, 9000), nullptr, {}, files);
-    CHECK(supersededFiles(rows) == std::vector<std::wstring>{L"D:\\P\\windows11.0-kb5062553-x64_ab.msu"});
+    CHECK(old(rows) == std::vector<std::wstring>{L"D:\\P\\windows11.0-kb5062553-x64_ab.msu"});
     CHECK(rows[4].coveredBy.empty() && rows[4].version == L"26100.1742" && rows[4].older && rows[3].coveredBy == L"KB5143899");
     CHECK(foundRows(k24, edition(L"Core", L"Windows 11 Home", 26100, 1742), nullptr, {}, {})[4].installed);
 }
@@ -428,6 +508,8 @@ TEST(flow_steps) {
     auto twin = two.info, upper = two.info;
     twin.file = L"D:\\P\\kb2.cab", upper.file = L"d:\\p\\kb2.msu", upper.package.clear();
     CHECK(startsFresh({update(L"KB9", L"p", L"2").info}, {two}) && !startsFresh({upper}, {two}) && !startsFresh({twin}, {two}) && !startsFresh({}, {}));
+    const auto net35 = update(L"", L"Microsoft-Windows-NetFx3-OnDemand-Package", L"10.0.26100.1");             // goes in before the monthly ones
+    CHECK(startsFresh({two.info}, {two, net35}) && !startsFresh({}, {two, net35}) && !startsFresh({two.info, net35.info}, {two, net35}) && !startsFresh({net35.info}, {two, net35}));
     CHECK(overall(0, 4, 0) == L"0 %" && overall(3, 4, 1) == L"100 %" && percentOf(1, 4, 0.5) == 37 && percentOf(9, 4, 5) == 100);
 }
 TEST(flow_notes_and_space) {
@@ -550,6 +632,128 @@ TEST(flow_copy_rules) {
     CHECK(targetProblem(Target::Share, L"\\\\server\\share\\x").empty() && !targetProblem(Target::Share, L"D:\\x").empty() && !targetProblem(Target::Share, L"").empty());
     CHECK(targetProblem(Target::Folder, L"D:\\x").empty() && !targetProblem(Target::Folder, L"x").empty() && !targetProblem(Target::Usb, L"").empty() && targetProblem(Target::Usb, L"F:\\").empty());
 }
+TEST(flow_folder_on_a_usb_drive) {
+    for (auto same : {L"Repair\\Wims", L"\\Repair\\Wims\\", L" \"F:\\Repair\\Wims\" ", L"f:/Repair/Wims"}) CHECK(is(onDrive(same, L"F:\\"), L"Repair\\Wims"));
+    for (auto top : {L"", L" ", L"\\", L"F:", L"F:\\"}) CHECK(is(onDrive(top, L"F:\\"), L""));
+    CHECK(is(onDrive(L"E:\\x", L"F:\\"), L"E:\\x") && is(onDrive(L"Repair", L""), L"Repair"));
+    auto problem = [](const wchar_t* typed) { return targetProblem(Target::Usb, joinPath(L"F:\\", onDrive(typed, L"F:\\"))); };
+    for (auto good : {L"", L"Repair Sources\\26200\\Wims", L"F:\\x"}) CHECK(problem(good).empty());
+    for (auto other : {L"E:\\x", L"E:", L"\\\\server\\share"}) CHECK(is(problem(other), L"This folder is not on the drive that is chosen above. Choose its drive there, and type only the folder, such as RepairWim."));
+    for (auto bad : {L"a?b", L"..\\x", L"a\\\\b", L"CON", L"x."}) CHECK(!problem(bad).empty());
+    CHECK(is(dismFor(joinPath(joinPath(L"F:\\", L"Repair Sources\\Wims"), L"a.wim")), L"DISM /Online /Cleanup-Image /RestoreHealth /Source:\"wim:F:\\Repair Sources\\Wims\\a.wim:1\" /LimitAccess"));
+}
+TEST(flow_folder_from_browse_for_usb) {
+    const std::vector<Drive> drives{{L"E:\\", L"ONE"}, {L"F:\\", L"TWO"}};
+    std::wstring root = L"E:\\", folder = L"old";
+    CHECK(pickedUsb(L"E:\\a\\b", drives, root, folder).empty() && root == L"E:\\" && is(folder, L"a\\b"));
+    CHECK(pickedUsb(L"f:\\c", drives, root, folder).empty() && root == L"F:\\" && is(folder, L"c"));                  // on the other one: that is chosen then
+    CHECK(pickedUsb(L"E:\\", drives, root, folder).empty() && root == L"E:\\" && folder.empty());
+    folder = L"keep";
+    for (auto no : {L"C:\\x", L"\\\\server\\share\\x", L""}) CHECK(is(pickedUsb(no, drives, root, folder), L"This folder is not on a USB drive. Choose one that is, or choose Folder above instead of USB drive.") && root == L"E:\\" && folder == L"keep");
+    CHECK(!pickedUsb(L"E:\\x", {}, root, folder).empty());
+}
+TEST(flow_family_of_a_wim) {
+    auto made = [](const wchar_t* build) { return L"Image: x. Build: 19045.1.iso. Edition: Windows 11 Pro. Build: " + std::wstring(build) + L". Updates: KB1. Made by WinSxSForge 0.07."; };
+    CHECK(familyIn(made(L"26300.10248")) == 26100 && familyIn(made(L"26100.1")) == 26100 && familyIn(made(L"22631.6200")) == 22621 && familyIn(made(L"28000.1")) == 28000 && familyIn(made(L"19045.5")) == 19041);
+    CHECK(!familyIn(L"") && !familyIn(L"Build: 26100.1") && !familyIn(made(L"x")) && !familyIn(made(L"30000.1")) && !familyIn(made(L"22000.1")));
+    CHECK(is(alwaysText(26100), L"Always do this for 24H2, 25H2 and 26H2") && is(alwaysText(22621), L"Always do this for 22H2 and 23H2") && is(alwaysText(28000), L"Always do this for 26H1"));
+    CHECK(is(alwaysText(19041), L"Always do this for Windows 10 2004, 20H2, 21H1, 21H2 and 22H2") && is(alwaysText(0), L"Always do this for WIMs of this Windows"));
+}
+static Place at(const wchar_t* dir, bool list = false) { return {dir, list}; }
+TEST(flow_places_that_are_saved) {
+    Folder f(L"flow_places");
+    auto c = loadChoices();
+    CHECK(c.always.empty());
+    c.target = Target::Folder, c.folder = L"D:\\last", c.share = L"\\\\s\\last";
+    CHECK(!hasPlace(c, 26100) && placeFor(c, 26100) == at(L"D:\\last"));
+    keepPlace(c, 26100, {L"D:\\Repair_Sources\\26200\\Wims", true}, true);
+    keepPlace(c, 22621, {L"D:\\Repair_Sources\\22631\\Wims"}, true);
+    CHECK(c.folder == L"D:\\last" && hasPlace(c, 26100) && placeFor(c, 26100) == at(L"D:\\Repair_Sources\\26200\\Wims", true) && placeFor(c, 22621) == at(L"D:\\Repair_Sources\\22631\\Wims"));
+    CHECK(!hasPlace(c, 28000) && placeFor(c, 28000) == at(L"D:\\last") && !hasPlace(c, 0));
+    keepPlace(c, 28000, {L"D:\\once", true}, false);     // counts for this copy, and is the one that the field shows the next time
+    CHECK(!hasPlace(c, 28000) && placeFor(c, 28000) == at(L"D:\\once"));
+    c.target = Target::Share;                             // each kind has its own
+    CHECK(!hasPlace(c, 26100) && placeFor(c, 26100) == at(L"\\\\s\\last"));
+    keepPlace(c, 26100, {L"\\\\srv\\a b\\Wims"}, true);
+    CHECK(saveChoices(c) && loadChoices().always == c.always && c.always.size() == 3);
+    CHECK(saveChoices(c) && loadChoices().always == c.always);
+    c.target = Target::Folder;
+    forgetPlace(c, 26100, placeFor(c, 26100));            // and the path stays in the field
+    CHECK(!hasPlace(c, 26100) && placeFor(c, 26100) == at(L"D:\\Repair_Sources\\26200\\Wims") && c.always.size() == 2);
+    CHECK(saveChoices(c) && loadChoices().always == c.always);
+    keepPlace(c, 26100, placeFor(c, 26100), true);        // typed first, then checked: it is not offered for the WIMs of another Windows
+    CHECK(placeFor(c, 26100) == at(L"D:\\Repair_Sources\\26200\\Wims") && c.folder.empty() && placeFor(c, 28000) == Place());
+    forgetPlace(c, 26100, placeFor(c, 26100));
+    keepPlace(c, 0, {L"D:\\x"}, true);                   // not known what it is for
+    CHECK(c.always.size() == 2 && c.folder == L"D:\\x");
+}
+TEST(flow_place_on_a_usb_drive) {
+    Folder f(L"flow_places_usb");
+    auto c = loadChoices();
+    c.target = Target::Usb, c.folder = L"D:\\last";
+    CHECK(placeFor(c, 26100) == Place());
+    keepPlace(c, 26100, {L"Repair\\Wims", true, 0xBEEF, L"MY DRIVE"}, true);
+    keepPlace(c, 22621, {L"", false, 0xFFFFFFFF, L""}, true);                    // the top of a drive without a name
+    keepPlace(c, 28000, {L"x"}, true);                    // a drive that cannot be told from others
+    CHECK(c.always.size() == 2 && c.folder == L"D:\\last" && hasPlace(c, 26100) && hasPlace(c, 22621) && !hasPlace(c, 28000));
+    CHECK(saveChoices(c) && loadChoices().always == c.always && is(loadSetting(L"CopyUsb26100Drive"), L"0000BEEF MY DRIVE"));
+    forgetPlace(c, 22621, {});
+    CHECK(c.folder == L"D:\\last" && saveChoices(c) && loadChoices().always == c.always && c.always.size() == 1);
+    for (auto bad : {L"", L"0 X", L"00000000 X", L"X", L"BEEF", L"0000BEEFF X", L"-000BEEF X", L"0x00BEEF X"}) CHECK(saveSetting(L"CopyUsb26100Drive", bad) && loadChoices().always.empty());
+    CHECK(saveSetting(L"CopyUsb26100Drive", L"0000beef") && loadChoices().always.size() == 1);
+    for (auto bad : {L"E:\\x", L"..\\x", L"\\\\s\\x", L"a?b", L"\\x"}) CHECK(saveSetting(L"CopyUsb26100", bad) && loadChoices().always.empty());
+}
+TEST(flow_one_copy_to_another_place) {                    // does not lose the saved one
+    Folder f(L"flow_places_once");
+    auto c = loadChoices();
+    const auto saved = at(L"D:\\Repair_Sources\\26200\\Wims", true), once = at(L"E:\\Once", true), without = at(L"D:\\Repair_Sources\\26200\\Wims");
+    c.target = Target::Folder, c.folder = L"D:\\last";
+    CHECK(!isSaved(c, 26100, saved));
+    keepPlace(c, 26100, saved, true);
+    CHECK(isSaved(c, 26100, saved) && !isSaved(c, 26100, once) && !isSaved(c, 26100, without) && !isSaved(c, 22621, saved));
+    for (auto& other : {once, without}) {                 // another folder, or without the list: this time only
+        keepPlace(c, 26100, other, false);
+        CHECK(placeFor(c, 26100) == saved && c.folder == L"D:\\last" && placeFor(c, 28000) == at(L"D:\\last"));       // nor is it offered for another Windows
+        CHECK(saveChoices(c) && placeFor(loadChoices(), 26100) == saved);
+    }
+    keepPlace(c, 26100, once, true);                      // checked again: in place of the old one
+    CHECK(placeFor(c, 26100) == once && isSaved(c, 26100, once) && c.always.size() == 1);
+    forgetPlace(c, 26100, placeFor(c, 26100));
+    CHECK(!hasPlace(c, 26100) && placeFor(c, 26100) == at(L"E:\\Once"));
+    c.target = Target::Usb;
+    const Place drive{L"Wims", false, 22, L"TWO"};
+    keepPlace(c, 26100, drive, true);
+    CHECK(isSaved(c, 26100, {L"Wims", false, 22, L"RENAMED"}) && !isSaved(c, 26100, {L"Wims", false, 33, L"TWO"}));     // the drive is its number, not its name
+    keepPlace(c, 26100, {L"Wims", false, 33, L"ONE"}, false);
+    keepPlace(c, 26100, {L"Wims", false, 0, L""}, true);  // a drive that cannot be told from others is not saved, and the saved one stays
+    CHECK(placeFor(c, 26100) == drive);
+}
+TEST(flow_drive_of_a_place) {
+    const std::vector<Drive> drives{{L"E:\\", L"ONE", 1, 1, 11}, {L"F:\\", L"TWO", 1, 1, 22}, {L"G:\\", L"TWIN", 1, 1, 22}, {L"H:\\", L"NONE", 1, 1, 0}};
+    const Place two{L"x", false, 22, L"TWO"}, gone{L"x", false, 33, L"REPAIR"}, nobody{L"x"};
+    CHECK(is(driveFor(two, drives, L"E:\\"), L"F:\\") && is(driveFor(two, drives, L"G:\\"), L"G:\\"));             // whatever its letter is
+    CHECK(is(driveFor(nobody, drives, L""), L"E:\\") && is(driveFor(nobody, {}, L""), L""));                       // none was chosen: the first one
+    // A chosen one that is gone: never another one in its place, though it has its letter now
+    CHECK(is(driveFor(gone, drives, L"E:\\"), L"") && is(driveFor(gone, drives, L""), L"") && is(driveFor(gone, {}, L"Z:\\"), L""));
+    CHECK(is(driveFor(nobody, drives, L"H:\\"), L"H:\\") && is(driveFor(nobody, drives, L"Z:\\"), L"Z:\\"));       // without a serial number it is its letter
+    CHECK(driveProblem(two, drives, L"F:\\").empty() && driveProblem(nobody, drives, L"H:\\").empty() && driveProblem(nobody, {}, L"").empty());
+    CHECK(is(driveProblem(gone, drives, L""), L"The USB drive REPAIR is not plugged in. Plug it in, or choose another one.") && is(driveProblem({L"x", false, 33}, drives, L""), L"The chosen USB drive is not plugged in. Plug it in, or choose another one."));
+    CHECK(!driveProblem(nobody, drives, L"Z:\\").empty() && !driveProblem(nobody, drives, L"E:\\").empty());
+}
+TEST(flow_folder_on_the_drive_that_is_chosen_then) {      // after "Choose its drive there"
+    CHECK(is(withoutDrive(L"D:\\Repair\\Wims"), L"Repair\\Wims") && is(withoutDrive(L"d:\\"), L"") && is(withoutDrive(L"Repair"), L"Repair") && is(withoutDrive(L""), L""));
+    for (auto still : {L"\\\\server\\x", L"D:x", L"D:"}) CHECK(is(withoutDrive(still), still));       // no folder of a drive: targetProblem says so
+}
+TEST(flow_places_that_are_damaged) {
+    Folder f(L"flow_places_bad");
+    CHECK(saveSetting(L"CopyTo", L"folder") && saveSetting(L"CopyFolder", L"E:\\old") && saveSetting(L"CopyShare", L"\\\\s\\old"));        // as an earlier version leaves it
+    CHECK(loadChoices().target == Target::Folder && loadChoices().folder == L"E:\\old" && loadChoices().share == L"\\\\s\\old" && loadChoices().always.empty());
+    for (auto bad : {L"Wims", L"D:", L"D:x", L"..\\x", L"D:\\a?b", L"D:\\a\\..\\b", L"1"}) CHECK(saveSetting(L"CopyFolder26100", bad) && loadChoices().always.empty());
+    CHECK(saveSetting(L"CopyShare26100", L"D:\\x") && loadChoices().always.empty());        // no share
+    CHECK(saveSetting(L"CopyFolder26100", L"D:\\x") && saveSetting(L"CopyFolder26100List", L"yes"));
+    CHECK(loadChoices().always.size() == 1 && placeFor(loadChoices(), 26100) == at(L"D:\\x"));
+    CHECK(saveSetting(L"CopyFolder99", L"D:\\x") && loadChoices().always.size() == 1);
+}
 TEST(flow_words) {
     CHECK(mbText(8452ull << 20) == L"8,452" && mbText(0) == L"0" && mbText(1) == L"1" && mbText(1234567ull << 20) == L"1,234,567");
     CHECK(dayText(L"2026-12-09", kNow) == L"9 Dec" && dayText(L"2025-06-07", kNow) == L"7 Jun 2025" && dayText(L"soon", kNow) == L"soon");
@@ -630,4 +834,27 @@ TEST(flow_lists_are_kept_whole) {
     HANDLE h = CreateFileW((settingsDir() + L"\\images.txt").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     CHECK_THROWS(loadList(L"images.txt"));                // not taken for an empty one
     CloseHandle(h);
+}
+TEST(flow_copy_retire_and_winpe) {
+    Folder f(L"flow_retire");
+    Choices c = loadChoices();
+    c.target = Target::Share;
+    Place p{L"\\\\server\\share\\Wims", true, 0, L"", true, true};
+    keepPlace(c, 26100, p, true);
+    CHECK(isSaved(c, 26100, p));
+    p.retire = false;
+    CHECK(!isSaved(c, 26100, p));
+    p.retire = true;
+    CHECK(saveChoices(c));
+    auto loaded = loadChoices();
+    auto got = placeFor(loaded, 26100);
+    CHECK(got.dir == p.dir && got.list && got.retire && got.winpeScript);
+    CHECK(dismCommandFor(RepairMode::Online, L"F:\\a.wim") == dismFor(L"F:\\a.wim"));
+    CHECK(dismCommandFor(RepairMode::WinPe, L"F:\\a.wim").find(L"/Image:D:\\") != std::wstring::npos);
+    CHECK(dismCommandFor(RepairMode::WinPe, L"F:\\a.wim").find(L"/ScratchDir:") != std::wstring::npos);
+    CHECK(dismCommandFor(RepairMode::Mounted, L"F:\\a.wim").find(L"/Image:C:\\Mount") != std::wstring::npos);
+    CHECK(dismHelpFor(RepairMode::WinPe).find(L"/offbootdir=") != std::wstring::npos);
+    CHECK(winpeRepairScript().find("WinSxSForge WinPE offline repair helper") != std::string::npos);
+    CHECK(winpeRepairScript().find("/ScratchDir:") != std::string::npos);
+    CHECK(winpeRepairScript().find("/offbootdir=") != std::string::npos);
 }

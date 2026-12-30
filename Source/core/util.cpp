@@ -2,12 +2,16 @@
 #include <windows.h>
 #include <bcrypt.h>
 #include <restartmanager.h>
+#include <winternl.h>
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <memory>
 #include <set>
 #include <thread>
+
+#pragma comment(lib, "ntdll")
+extern "C" NTSTATUS NTAPI NtQueryInformationFile(HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG, FILE_INFORMATION_CLASS);
 
 namespace forge {
 
@@ -191,6 +195,31 @@ bool isLink(const std::wstring& path) {
 
 bool isInUse(unsigned long error) { return error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION; }
 
+namespace {
+
+// The programs that have a folder itself open, such as a console that is in it. The Restart Manager does not know them
+std::set<std::wstring> holdersOf(const std::wstring& folder) {
+    std::set<std::wstring> names;
+    HANDLE h = CreateFileW(longPath(folder).c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return names;
+    struct { ULONG count; ULONG_PTR ids[256]; } used{};
+    IO_STATUS_BLOCK io{};
+    const auto status = NtQueryInformationFile(h, &io, &used, sizeof used, (FILE_INFORMATION_CLASS)47);        // FileProcessIdsUsingFileInformation
+    CloseHandle(h);
+    if (status < 0) return names;
+    for (ULONG i = 0; i < std::min<ULONG>(used.count, (ULONG)std::size(used.ids)); i++) if (used.ids[i] != GetCurrentProcessId()) {
+        HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)used.ids[i]);
+        if (!p) continue;
+        std::wstring file(32768, L'\0');
+        DWORD n = (DWORD)file.size();
+        if (QueryFullProcessImageNameW(p, 0, file.data(), &n)) names.insert(std::filesystem::path(file.substr(0, n)).filename().wstring());
+        CloseHandle(p);
+    }
+    return names;
+}
+
+}
+
 std::wstring usedBy(const std::vector<std::wstring>& paths) {
     // It is asked about files, not about folders. shortcut: the first 2000 of them, which is more than one component has. More if whole folders are ever asked about
     std::vector<std::wstring> files;
@@ -208,7 +237,15 @@ std::wstring usedBy(const std::vector<std::wstring>& paths) {
     std::wstring names;
     DWORD session = 0;
     wchar_t key[CCH_RM_SESSION_KEY + 1]{};
-    if (files.empty() || RmStartSession(&session, 0, key)) return names;
+    auto holders = [&] {
+        std::set<std::wstring> all;
+        std::error_code ec;
+        for (auto& p : paths) if (std::filesystem::is_directory(longPath(p), ec)) all.merge(holdersOf(p));
+        std::wstring text;
+        for (auto& n : all) text += (text.empty() ? L"" : L", ") + n;
+        return text;
+    };
+    if (files.empty() || RmStartSession(&session, 0, key)) return holders();
     std::vector<LPCWSTR> asked;
     for (auto& f : files) asked.push_back(f.c_str());
     if (!RmRegisterResources(session, (UINT)asked.size(), asked.data(), 0, nullptr, 0, nullptr)) {
@@ -225,7 +262,7 @@ std::wstring usedBy(const std::vector<std::wstring>& paths) {
         if (!error) for (UINT i = 0; i < n; i++) if (*found[i].strAppName && each.insert(found[i].strAppName).second) names += (names.empty() ? L"" : L", ") + std::wstring(found[i].strAppName);
     }
     RmEndSession(session);
-    return names;
+    return names.empty() ? holders() : names;
 }
 
 unsigned long moveFile(const std::wstring& from, const std::wstring& to, unsigned long flags, int seconds) {

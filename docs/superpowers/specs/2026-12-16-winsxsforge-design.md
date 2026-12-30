@@ -12,7 +12,7 @@ A C++ Windows program that builds and maintains a WinSxS repair source in a fold
 DISM /Online /Cleanup-Image /RestoreHealth /Source:"<folder>\WinSxS" /LimitAccess
 ```
 
-It takes over from `C:\Users\owner\RepairSource\Update-RepairSource.ps1` ("the script"), which has fixed folder locations, cannot download, and never removes anything. The owner's current source is 94 GB. The newest version of each component is about 10 GB of that.
+It takes over from `C:\_batch\RepairSource\Update-RepairSource.ps1` ("the script"), which has fixed folder locations, cannot download, and never removes anything. The owner's current source is 94 GB. The newest version of each component is about 10 GB of that.
 
 ## The jobs it does
 
@@ -199,7 +199,7 @@ Added on 2026-12-22, after the owner had repaired a PC with DISM from such a WIM
 5. **Catalog pages.** Saved copies of real pages are used to test reading them.
 6. **The real thing.** The owner runs DISM on a test PC against a source made by the program. Done on 2026-12-22 with a WIM made by hand of a source that was started over from the ISO of build 10248: one damaged file, which DISM could not repair without a source (0x800f0915) and did repair with the WIM. The copy in `System32` needed `sfc /scannow` afterwards.
 
-Tests never touch `C:\Users\owner\RepairSource\26200\WinSxS`.
+Tests never touch `C:\_batch\RepairSource\26200\WinSxS`.
 
 ## Constraints and choices
 

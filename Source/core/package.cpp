@@ -53,7 +53,7 @@ Package describe(const std::wstring& dir, uint32_t family, bool peek) {
     if (!same(arch, L"amd64")) throw Error("This update is for " + utf8(arch) + ", not x64.");
     size_t dot = version.find(L'.');
     auto first = version.substr(0, dot);
-    if (first.size() == 5 && first.find_first_not_of(L"0123456789") == first.npos && first != mine) otherFamily(first, family);
+    if (first.size() == 5 && first.find_first_not_of(L"0123456789") == first.npos && family && first != mine) otherFamily(first, family);
 
     p.dir = dir;
     p.name = p.mum.name;
@@ -62,7 +62,6 @@ Package describe(const std::wstring& dir, uint32_t family, bool peek) {
     auto nameHas = [&](const wchar_t* part) { return FindStringOrdinal(FIND_FROMSTART, p.name.c_str(), -1, part, -1, TRUE) >= 0; };
     p.needed = !nameHas(L"SafeOSDU") && !nameHas(L"SetupDU");
     // .NET updates: their components are 10.0.27000.x, so what counts is the Windows version in the list right below <parent>
-    auto windows = "10.0." + std::to_string(family) + ".";
     std::string other;
     size_t at = 0;
     while (!p.namesFamily && (at = mum.find("<parent", at)) != mum.npos)
@@ -70,10 +69,11 @@ Package describe(const std::wstring& dir, uint32_t family, bool peek) {
             for (at++; at < mum.size() && isSpace(mum[at]);) at++;
             if (!mum.substr(at).starts_with("<assemblyIdentity ")) break;
             auto parent = attribute(tagAt(mum, at), "version");
-            p.namesFamily = parent.starts_with(windows);
-            if (parent.size() > 10 && parent.starts_with("10.0.") && parent[10] == '.') other = parent.substr(5, 5);
+            if (parent.size() <= 10 || !parent.starts_with("10.0.") || parent[10] != '.') continue;
+            other = parent.substr(5, 5);
+            p.namesFamily = familyOf(std::atoi(other.c_str())) == family;      // one for 26H2 can name its own build
         }
-    if (peek && first != mine && !p.namesFamily && !other.empty()) otherFamily(wide(other), family);
+    if (peek && family && first != mine && !p.namesFamily && !other.empty()) otherFamily(wide(other), family);
     return p;
 }
 

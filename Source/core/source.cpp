@@ -30,10 +30,11 @@ void makeDirs(const std::wstring& dir) {
     if (ec) fail("Cannot create", dir, ec);
 }
 
-void removeTree(const std::wstring& dir) {
-    if (HeldFolder held(dir); held) {
-        for (auto& name : held.names()) held.remove(name);
-        return held.remove();
+void removeTree(const std::wstring& dir, bool wait) {
+    const auto most = wait ? HeldFolder::retryFor : std::chrono::milliseconds(0);
+    if (HeldFolder held(dir, most); held) {
+        for (auto& name : held.names()) held.remove(name, nullptr, most);
+        return held.remove(most);
     }
     std::error_code ec;                                   // a file, a link or nothing
     fs::remove(longPath(dir), ec);
@@ -41,7 +42,7 @@ void removeTree(const std::wstring& dir) {
 }
 
 void removeTree(const std::wstring& dir, Progress& progress, const wchar_t* point, std::wstring_view last) {
-    HeldFolder held(dir);
+    HeldFolder held(dir, HeldFolder::retryFor);
     if (!held) return removeTree(dir);
     auto names = held.names();
     const bool ends = std::erase(names, last) > 0;

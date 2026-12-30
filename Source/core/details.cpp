@@ -7,6 +7,7 @@
 #include "workfolder.h"
 #include <windows.h>
 #include <algorithm>
+#include <climits>
 #include <array>
 #include <map>
 
@@ -53,9 +54,13 @@ std::array<uint32_t, 4> numbers(const std::wstring& version) {
 
 bool isCumulative(const std::wstring& package) { return NoCaseEqual()(package, L"Package_for_RollupFix"); }
 bool isDotNet(const std::wstring& package) { return package.starts_with(L"Package_for_DotNetRollup"); }
+bool isStack(const std::wstring& package) { return package.starts_with(L"Package_for_ServicingStack"); }
+bool isNetFx3(const std::wstring& package) { return FindStringOrdinal(FIND_FROMSTART, package.c_str(), -1, L"NetFx3", -1, TRUE) >= 0; }
+bool isOnDemand(const std::wstring& package) { return isNetFx3(package) || FindStringOrdinal(FIND_FROMSTART, package.c_str(), -1, L"OnDemand", -1, TRUE) >= 0; }
 
 std::wstring titleOf(const Mum& m, uint32_t build) {
-    auto what = isDotNet(m.name) ? L".NET Framework" : m.name.starts_with(L"Package_for_ServicingStack") ? L"Servicing Stack" : windowsName(build);
+    if (isNetFx3(m.name)) return L".NET Framework 3.5 (OnDemand)";
+    auto what = isDotNet(m.name) ? L".NET Framework" : isStack(m.name) ? L"Servicing Stack" : windowsName(build);
     return m.date.substr(0, 7) + (m.date.empty() ? L"" : L" ") + what + L" " + (!m.type.empty() ? m.type : isCumulative(m.name) ? L"Cumulative Update" : L"Update");
 }
 
@@ -208,10 +213,19 @@ UpdateInfo peekUpdate(const std::wstring& file, uint32_t family, Progress& progr
     return u;
 }
 
+LoadKey loadKey(const UpdateInfo& u, int stack) {
+    const int kb = _wtoi(u.kb.c_str() + std::min<size_t>(2, u.kb.size()));     // two .NET updates of a month can have the same version
+    if (isOnDemand(u.package)) return {0, 0, 0, numbers(u.version), kb};       // base features (such as .NET 3.5) load first so monthly updates patch them
+    if (u.dotnet) return {2, 0, 0, numbers(u.version), kb};
+    if (stack == INT_MAX && u.ubr) stack = (int)u.ubr;    // the CABs of Windows 10 do not show the number of their stack, which is near that of the build
+    if (isStack(u.package)) stack = (int)numbers(u.version)[1];                // a stack that comes alone
+    return {stack == INT_MAX && u.package.empty() ? 3 : 1, stack, u.ubr, {}, kb};             // without a stack, such as the one that switches to 25H2: after the others
+}
+
 bool hasUpdate(const ImageDetails& image, const UpdateInfo& update, uint32_t family) {
     if (update.package.empty() || (isCumulative(update.package) && update.ubr == checkpointOfFamily(family))) return false;
     return std::ranges::any_of(image.updates, [&](auto& i) {
-        return i.state == PackageState::Installed && NoCaseEqual()(i.name, update.package) && numbers(i.version) == numbers(update.version);
+        return i.state == PackageState::Installed && NoCaseEqual()(i.name, update.package) && numbers(i.version) == numbers(update.version) && (i.kb.empty() || update.kb.empty() || NoCaseEqual()(i.kb, update.kb));
     });
 }
 

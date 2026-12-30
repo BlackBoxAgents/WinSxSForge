@@ -17,19 +17,24 @@
 namespace forge {
 
 constexpr size_t kNone = (size_t)-1;
+constexpr int kDefaultMonths = 6;
 
 // ---- What is remembered ----
 enum class VersionPart { None, Display };                 // in the name of the WIM
 enum class DatePart { None, MonthYear, MonthDayYear };
 struct Naming { std::wstring name = L"WinSxS"; VersionPart version = VersionPart::Display; bool edition = true; DatePart date = DatePart::MonthYear; bool operator==(const Naming&) const = default; };
 enum class Target { Share, Folder, Usb };
+struct Place { std::wstring dir; bool list = false; uint32_t serial = 0; std::wstring label; bool retire = false; bool winpeScript = false; bool operator==(const Place&) const = default; };          // where a WIM goes. list: its list of patches too. retire: remove older WIMs of the same branch after verified copy. winpeScript: write Repair-OfflineWinPE.ps1 beside the WIM
 struct Choices {
     std::wstring work, downloads, saveIn, proxy;          // proxy: "" for the one of Windows
     int keepDays = 30, downloadDays = 0;     // 0: never deleted by itself
+    int months = kDefaultMonths;                          // that the download window shows at first, and whose updates are ticked by default
     Naming naming;
     Target target = Target::Share; std::wstring share, folder;                 // where a WIM was copied to last
+    std::map<std::pair<Target, uint32_t>, Place> always;  // by Windows family: the WIMs of 24H2, 25H2 and 26H2 always go to the same place
 };
 Choices loadChoices();
+Choices defaultChoices();                                 // of the program, whatever is saved
 // The folder of the program's own at the top of the disk, if path is one of the default folders in it. Else "": folders that the user chose keep their rights
 std::wstring ownFolderOf(const std::wstring& path);
 // Keeps those of the paths that are default folders to this user: see guardFolder. Only for the light worker, before one of them is used
@@ -86,7 +91,7 @@ struct Peeked { std::vector<UpdateRow> good; std::vector<Refused> bad; };
 struct Sorted { std::vector<UpdateInfo> have; std::vector<Refused> bad; size_t added = 0; };    // have: the image has them
 Sorted addUpdates(std::vector<UpdateRow>& list, Peeked, const ImageDetails*, uint32_t family);  // details: none while they are not read yet
 std::vector<UpdateInfo> takeOutInstalled(std::vector<UpdateRow>& list, const ImageDetails&, uint32_t family);
-bool sameUpdate(const UpdateInfo&, const UpdateInfo&);   // the same file, or another one with the same package and version
+bool sameUpdate(const UpdateInfo&, const UpdateInfo&);   // the same file, or another one of the same update
 struct KnownList { std::vector<UpdateRow> list; std::vector<UpdateInfo> in; };              // of a WinSxS that was loaded before in this session. in: what was known to be in its folder then
 // What of a folder that was just loaded goes on the list, and what counts as in it from now on. before: nullptr if it was not loaded before.
 // Only what was known to be in it, and is not on the list, was taken off by the user. gone: those without a file. Those that are accounted for are taken out
@@ -107,22 +112,25 @@ struct OnDisk { std::wstring path; bool verified = false; std::vector<PartOf> of
 struct FoundRow {
     CatalogEntry entry; std::wstring title, version;
     bool installed = false, older = false, listed = false, ticked = false;     // older: than what the image has. PCs on its build need it all the same. listed: it is on the list of updates to add
-    std::wstring coveredBy, path; FileState file = FileState::None; std::vector<std::wstring> more;           // path, more: its files, if all are there. coveredBy: number of the newest one, which replaces this one on a PC. Not in a WIM: a PC of this build is repaired with the files of this one
+    std::wstring other, coveredBy, path; FileState file = FileState::None; std::vector<std::wstring> more;           // path, more: its files, if all are there. other: "for 26H2 PCs", of the same family as the image and not for its version; else "". coveredBy: number of the newest one, which replaces this one on a PC. Not in a WIM: a PC of this build is repaired with the files of this one
     bool can() const { return !installed && !listed; }
 };
-std::vector<FoundRow> foundRows(const std::vector<CatalogEntry>&, const Edition&, const ImageDetails*, const std::vector<UpdateRow>& list, const std::vector<OnDisk>&);       // without those for other versions of Windows. Ticked is the default
-constexpr int kDefaultMonths = 6;
-void tickDefault(std::vector<FoundRow>&);                 // all of the last months that are newer than the image and not on the list: each repairs the PCs of its own build
+std::vector<FoundRow> foundRows(const std::vector<CatalogEntry>&, const Edition&, const ImageDetails*, const std::vector<UpdateRow>& list, const std::vector<OnDisk>&, int months = kDefaultMonths);       // of the whole family of the image. Ticked is the default
+void tickDefault(std::vector<FoundRow>&, int months);                 // all of the last months for the version of the image that are not on the list: each repairs the PCs of its own build
 enum class Show { All, NotInstalled, Downloaded };
-std::vector<size_t> shownRows(const std::vector<FoundRow>&, int months, Show, std::wstring text);              // months: from the newest that there is; 0 for all. A text looks through all, whatever the others say, also for a build such as 26100.9711
+std::vector<size_t> shownRows(const std::vector<FoundRow>&, int months, Show, std::wstring text);              // months: from the newest for the version of the image; 0 for all. A text looks through all, whatever the others say, also for a build such as 26100.9711
 std::wstring checkedText(const std::vector<FoundRow>&, const std::vector<size_t>& shown);      // how many are ticked, how many of them shownRows() leaves out, and what is to be done for them
-std::wstring emptyText(const std::vector<CatalogMonth>&, const std::vector<std::wstring>& versions);           // what the catalog may still have for these versions, though it gave nothing. "" if there is nothing to say
-std::wstring goneText(const std::vector<CatalogMonth>&, const std::vector<std::wstring>& versions);            // the months that Microsoft has taken back
+std::wstring versionsText(const std::vector<std::wstring>&, const wchar_t* last);              // "24H2, 25H2 or 26H2". last: the word before the last one
+std::wstring emptyText(const std::vector<CatalogMonth>&, uint32_t family);     // what the catalog may still have for its versions, though it gave nothing. "" if there is nothing to say
+std::wstring goneText(const std::vector<CatalogMonth>&, uint32_t family);      // the months that Microsoft has taken back
 std::wstring clockText(const std::string& today, const std::vector<CatalogEntry>&, uint32_t family);           // the PC's date, "2026-12-26", is before that of the newest update: it is wrong. "" if not
 std::wstring newWindowsText(const std::vector<std::wstring>& names);            // of findNewWindows()
 std::wstring binText(size_t moved, size_t gone, const std::vector<std::wstring>& stay, bool stopped, const std::wstring& error);         // what became of files that were to go to the Recycle Bin. gone: for good
-std::vector<std::wstring> supersededFiles(const std::vector<FoundRow>&);     // those that a newer one replaces, which is no preview. Never one that newer ones need, or that is on the list
+std::vector<size_t> supersededRows(const std::vector<FoundRow>&, int months, Show, const std::wstring& text);  // of shownRows(), whatever their month, those that a newer one replaces and that are older than the months. None for all months. Never one that newer ones need, or that is on the list
+std::vector<std::wstring> supersededFiles(const std::vector<FoundRow>&, const std::vector<size_t>& of);         // the files of these rows that no other row needs
 std::vector<std::wstring> listedFiles(const std::vector<UpdateRow>& now, const std::map<std::wstring, KnownList>& others, const std::wstring& but);         // on the list, and on those of the other folders. but: whose list is now
+std::wstring whyNotDeleted(const UpdateInfo&, const std::vector<std::wstring>& elsewhere, const std::vector<std::wstring>& made);             // "" if its file can go. elsewhere: files on the lists of other images. made: of filesInFolders()
+bool isKnownCheckpoint(const std::wstring& kbOrFile);     // KB5043080, or any prerequisite checkpoint learned from the catalog
 std::vector<std::wstring> notListed(std::vector<std::wstring> files, const std::vector<UpdateRow>& list);      // the same file of the catalog can be in two folders, and KB5043080 on the list from anywhere
 
 // ---- Apply ----
@@ -138,7 +146,7 @@ struct BuildOrder {
 enum class StepKind { Stage, Drop, Add, Check, Build, Verify };
 struct Step { StepKind kind; size_t of = 0; std::wstring text, right; };
 std::vector<Step> stepsOf(const BuildOrder&, uint64_t staged);                 // staged: size of the temporary folder, 0 if unknown
-bool startsFresh(const std::vector<UpdateInfo>& in, const std::vector<UpdateRow>& list);      // an update that is in the folder was taken off the list
+bool startsFresh(const std::vector<UpdateInfo>& in, const std::vector<UpdateRow>& list);      // an update that is in the folder was taken off the list, or .NET 3.5 comes after others
 struct Need { std::wstring dir; uint64_t bytes = 0; };
 std::vector<Need> spaceFor(const BuildOrder&, uint64_t staged);                // one for each disk: of the work folder, of the WIM, and of %TEMP%
 std::vector<std::wstring> notesOf(const BuildOrder&, const std::vector<Need>&, const std::function<std::optional<uint64_t>(const std::wstring&)>& free);
@@ -149,8 +157,28 @@ enum class Busy { None, Stage, Build, Copy, Download };
 Question stopQuestion(Busy, bool closing);
 
 // ---- Copy ----
+enum class RepairMode { Online, WinPe, Mounted };
 std::wstring dismFor(const std::wstring& wim);
-std::wstring targetProblem(Target, const std::wstring& typed);
+std::wstring dismCommandFor(RepairMode, const std::wstring& wim);
+std::wstring dismHelpFor(RepairMode);
+std::string winpeRepairScript();                          // Repair-OfflineWinPE.ps1 helper for USB/offline WinPE repairs
+uint32_t familyIn(const std::wstring& made);              // of a WIM, by its description, if it is one with names; else 0
+inline constexpr uint32_t kFamilies[] = {19041, 22621, 26100, 28000};        // that a place can be saved for
+std::wstring placeKey(Target, uint32_t family);           // its name in the settings: "CopyFolder26100"
+std::wstring alwaysText(uint32_t family);                 // "Always do this for 24H2, 25H2 and 26H2"
+bool hasPlace(const Choices&, uint32_t family);           // one is saved for this family and Choices::target
+Place placeFor(const Choices&, uint32_t family);          // that one, else the last one
+void keepPlace(Choices&, uint32_t family, const Place&, bool always);          // always: in place of the saved one. Else it is only the last one, or nothing if one is saved: then it counts for one copy
+bool isSaved(const Choices&, uint32_t family, const Place&);                   // this very one, whatever the name of its drive is
+void forgetPlace(Choices&, uint32_t family, const Place& now);                 // now: on the page, where it stays
+std::wstring targetProblem(Target, const std::wstring& typed);                 // of a USB drive with the drive: "F:\Repair"
+struct Drive { std::wstring root, name; uint64_t total = 0, free = 0; uint32_t serial = 0; std::wstring fs; };            // root "F:\", fs "NTFS"/"exFAT"/"FAT32"
+std::wstring driveFor(const Place&, const std::vector<Drive>&, const std::wstring& now);           // the root. Of a place with a drive only that one, and "" if it is not there. now: the one that is chosen, "" if none was: then the first one
+std::wstring driveProblem(const Place&, const std::vector<Drive>&, const std::wstring& root);      // the chosen drive is not there. "" if it is, or none was chosen
+std::wstring withoutDrive(const std::wstring& dir);       // "D:\Repair" is "Repair", for the drive that is chosen then
+std::wstring onDrive(const std::wstring& typed, const std::wstring& root);     // "F:\Repair\Wims" and "\Repair\Wims" are "Repair\Wims" on F:, and "" is its top. A path on another drive stays as it is, for targetProblem
+// What Browse gave for a USB drive: its drive is the chosen one from now on. Returns why not, and then changes nothing
+std::wstring pickedUsb(const std::wstring& picked, const std::vector<Drive>&, std::wstring& root, std::wstring& folder);
 
 // ---- Words ----
 std::wstring mbText(uint64_t bytes);                      // "8,452", in MB

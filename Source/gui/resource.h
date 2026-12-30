@@ -13,6 +13,7 @@
 #define IDC_SLIM 1008
 #define IDC_STATUS 1009
 #define IDC_EDITION 1010
+#define IDC_AI 1011
 #define IDC_LOAD 1020
 #define IDC_RENAME 1021
 #define IDC_WHERE 1022
@@ -24,6 +25,7 @@
 #define IDC_UP_WHERE 1030
 #define IDC_UP_OFF 1031
 #define IDC_UP_RESET 1032
+#define IDC_UP_ERASE 1033
 #define IDC_PROCESS 1040
 #define IDC_STOP 1041
 #define IDC_UNLOAD 1042
@@ -52,6 +54,7 @@
 #define IDC_UPDATES 1205
 #define IDC_UP_EMPTY 1206
 #define IDC_UP_NOTE 1209
+#define IDC_UP_SXS 1210
 #define IDC_PACKS_TAB 1207
 #define IDC_PACKS 1208
 
@@ -102,6 +105,13 @@
 #define IDC_DISM 1413
 #define IDC_DISM_HOW 1414
 #define IDC_WIM_MADE 1415
+#define IDC_WITH_LIST 1416
+#define IDC_TO_DIR_LABEL 1417
+#define IDC_ALWAYS 1418
+#define IDC_FORGET_PLACE 1419
+#define IDC_RETIRE 1420
+#define IDC_WITH_WINPE 1421
+#define IDC_DISM_MODE 1422
 
 // Settings
 #define IDC_SET_WORK 1500
@@ -110,10 +120,19 @@
 #define IDC_SET_DOWNLOADS 1503
 #define IDC_SET_DOWNLOADS_BROWSE 1504
 #define IDC_SET_DAYS 1505
+#define IDC_SET_MONTHS 1506
 #define IDC_SET_PROXY 1507
 #define IDC_SET_DEBUG 1508
 #define IDC_SET_PROBLEM 1509
-#define IDC_SET_LABELS 1510
+#define IDC_SET_LABELS 1510                               // and the numbers after it, one for each field
+#define IDC_SET_RESET 1520
+#define IDC_SET_AI 1521
+#define IDC_AI_ON 1522
+#define IDC_AI_NOTE 1523
+#define IDC_AI_CLAUDE_LABEL 1524
+#define IDC_AI_CLAUDE 1525
+#define IDC_AI_JSON_LABEL 1526
+#define IDC_AI_JSON 1527
 
 // Download
 #define IDC_DL_DEFAULT 1600
@@ -134,3 +153,4 @@
 #define IDC_DL_SUM 1615
 #define IDC_DL_ENQUEUE 1616
 #define IDC_DL_GET 1617
+#define IDC_DL_MINE 1618

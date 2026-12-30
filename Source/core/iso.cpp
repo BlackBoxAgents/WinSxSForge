@@ -32,4 +32,6 @@ std::wstring MountedIso::installImage() const {
     throw Error("No sources\\install.wim inside");
 }
 
+std::wstring MountedIso::sxsDir() const { return has(L"\\sources\\sxs") ? device_ + L"\\sources\\sxs" : L""; }
+
 }

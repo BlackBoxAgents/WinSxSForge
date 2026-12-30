@@ -4,6 +4,7 @@
 #include "model.h"
 #include "source.h"
 #include "wimbuild.h"
+#include "wimlist.h"
 #include <algorithm>
 #include <regex>
 #include <cwctype>
@@ -32,6 +33,8 @@ int numberFrom(const wchar_t* name, std::initializer_list<int> allowed) {      /
     int n = text.empty() ? -1 : _wtoi(text.c_str());
     return std::ranges::find(allowed, n) == allowed.end() ? *allowed.begin() : n;
 }
+
+bool isCheckpoint(const std::wstring& file) { return lower(fileOf(file)).find(lower(kCheckpointKb)) != std::wstring::npos; }        // by its name
 
 const std::wstring kDownloads = L"Downloads";
 std::wstring defaultFolder(const std::wstring& name) {
@@ -70,19 +73,27 @@ const wchar_t* textOf(PackageState s) {
 
 // ---------------------------------------------------------------- What is remembered
 
-Choices loadChoices() {
+Choices defaultChoices() {
     Choices c;
-    auto folder = [](const wchar_t* setting, const std::wstring& name) { auto f = loadSetting(setting); return folderProblem(f).empty() ? f : defaultFolder(name); };
+    c.work = defaultFolder(L"Work"), c.downloads = defaultFolder(kDownloads), c.saveIn = defaultFolder(L"WIM");
+    return c;
+}
+
+Choices loadChoices() {
+    const auto own = defaultChoices();
+    auto c = own;
+    auto folder = [](const wchar_t* setting, std::wstring& to) { if (auto f = loadSetting(setting); folderProblem(f).empty()) to = f; };
     // Not "Downloads" and "Folder": up to 0.9.2 those could be folders of a repair source, and files are deleted here
-    c.work = folder(L"WorkFolder", L"Work");
-    c.downloads = folder(L"DownloadsFolder", kDownloads);
-    c.saveIn = folder(L"SaveIn", L"WIM");
+    folder(L"WorkFolder", c.work);
+    folder(L"DownloadsFolder", c.downloads);
+    folder(L"SaveIn", c.saveIn);
     try { (void)rootFromChoice(c.work); }
-    catch (const Error&) { c.work = defaultFolder(L"Work"); }
-    if (same(c.work, c.downloads)) c.downloads = defaultFolder(kDownloads);
+    catch (const Error&) { c.work = own.work; }
+    if (same(c.work, c.downloads)) c.downloads = own.downloads;
     c.proxy = loadSetting(L"Proxy");
     c.keepDays = numberFrom(L"KeepDays", {30, 60, 0});
     c.downloadDays = numberFrom(L"DownloadDays", {0, 30, 90});
+    c.months = numberFrom(L"DownloadMonths", {kDefaultMonths, 3, 12});
     if (auto parts = loadSetting(L"NameParts"); !parts.empty()) {
         auto has = [&](const wchar_t* part) { return parts.find(part) != parts.npos; };
         c.naming = {loadSetting(L"Name"), has(L"display") || has(L"build") ? VersionPart::Display : VersionPart::None, has(L"edition"),
@@ -92,6 +103,16 @@ Choices loadChoices() {
     c.target = target == L"folder" ? Target::Folder : target == L"usb" ? Target::Usb : Target::Share;
     c.share = loadSetting(L"CopyShare");
     c.folder = loadSetting(L"CopyFolder");
+    for (auto kind : {Target::Share, Target::Folder}) for (auto family : kFamilies) {
+        const auto key = placeKey(kind, family), dir = loadSetting(key.c_str());
+        if (targetProblem(kind, dir).empty()) c.always[{kind, family}] = {dir, loadSetting((key + L"List").c_str()) == L"1", 0, L"", loadSetting((key + L"Retire").c_str()) == L"1", loadSetting((key + L"Winpe").c_str()) == L"1"};
+    }
+    for (auto family : kFamilies) {                       // "1A2B3C4D REPAIR": without a drive there is no place; without a folder it is the top
+        const auto key = placeKey(Target::Usb, family), dir = loadSetting(key.c_str()), drive = loadSetting((key + L"Drive").c_str());
+        if (drive.size() < 8 || (drive.size() > 8 && drive[8] != L' ') || !std::all_of(drive.begin(), drive.begin() + 8, iswxdigit)) continue;
+        const auto serial = (uint32_t)wcstoul(drive.substr(0, 8).c_str(), nullptr, 16);
+        if (serial && dir == onDrive(dir, L"") && targetProblem(Target::Usb, joinPath(L"X:\\", dir)).empty()) c.always[{Target::Usb, family}] = {dir, loadSetting((key + L"List").c_str()) == L"1", serial, drive.size() > 9 ? drive.substr(9) : L"", loadSetting((key + L"Retire").c_str()) == L"1", loadSetting((key + L"Winpe").c_str()) == L"1"};
+    }
     return c;
 }
 
@@ -117,9 +138,19 @@ bool saveChoices(const Choices& c) {
     if (c.naming.date != DatePart::None) parts += c.naming.date == DatePart::MonthYear ? L",mm-yy" : L",mm-dd-yy";
     bool ok = true;
     for (auto& [name, value] : std::initializer_list<std::pair<const wchar_t*, std::wstring>>{{L"WorkFolder", c.work}, {L"DownloadsFolder", c.downloads}, {L"SaveIn", c.saveIn}, {L"Proxy", c.proxy},
-            {L"KeepDays", std::to_wstring(c.keepDays)}, {L"DownloadDays", std::to_wstring(c.downloadDays)}, {L"Name", c.naming.name}, {L"NameParts", parts},
+            {L"KeepDays", std::to_wstring(c.keepDays)}, {L"DownloadDays", std::to_wstring(c.downloadDays)}, {L"DownloadMonths", std::to_wstring(c.months)}, {L"Name", c.naming.name}, {L"NameParts", parts},
             {L"CopyTo", c.target == Target::Share ? L"share" : c.target == Target::Folder ? L"folder" : L"usb"}, {L"CopyShare", c.share}, {L"CopyFolder", c.folder}})
         ok = saveSetting(name, value) && ok;
+    for (auto kind : {Target::Share, Target::Folder, Target::Usb}) for (auto family : kFamilies) {              // one that was forgotten is deleted
+        const auto key = placeKey(kind, family);
+        const auto at = c.always.find({kind, family});
+        const auto place = at == c.always.end() ? Place() : at->second;
+        ok = saveSetting(key.c_str(), place.dir) && saveSetting((key + L"List").c_str(), place.list ? L"1" : L"") &&
+            saveSetting((key + L"Retire").c_str(), place.retire ? L"1" : L"") && saveSetting((key + L"Winpe").c_str(), place.winpeScript ? L"1" : L"") && ok;
+        wchar_t serial[16];
+        swprintf(serial, std::size(serial), L"%08X", place.serial);
+        if (kind == Target::Usb) ok = saveSetting((key + L"Drive").c_str(), place.serial ? serial + (place.label.empty() ? L"" : L" " + place.label) : L"") && ok;
+    }
     return ok;
 }
 
@@ -409,7 +440,7 @@ std::wstring lineOf(const UpdateInfo& u) {
     return u.title.empty() ? name : name + L" - " + u.title;
 }
 
-bool sameUpdate(const UpdateInfo& a, const UpdateInfo& b) { return same(a.file, b.file) || (!a.package.empty() && same(a.package, b.package) && a.version == b.version); }
+bool sameUpdate(const UpdateInfo& a, const UpdateInfo& b) { return same(a.file, b.file) || (!a.package.empty() && same(a.package, b.package) && a.version == b.version && (a.kb.empty() || b.kb.empty() || same(a.kb, b.kb))); }
 
 Sorted addUpdates(std::vector<UpdateRow>& list, Peeked found, const ImageDetails* details, uint32_t family) {
     Sorted s;
@@ -423,7 +454,7 @@ Sorted addUpdates(std::vector<UpdateRow>& list, Peeked found, const ImageDetails
         else if (details && hasUpdate(*details, u, family)) s.have.push_back(u);
         else list.push_back(row), s.added++;
     }
-    std::ranges::stable_sort(list, {}, &UpdateRow::order);
+    std::ranges::stable_sort(list, {}, [](auto& r) { return loadKey(r.info, r.order); });
     return s;
 }
 
@@ -496,19 +527,22 @@ std::vector<PackRow> packRows(const ImageDetails* d, const std::set<std::wstring
 
 // ---------------------------------------------------------------- Download
 
-std::vector<FoundRow> foundRows(const std::vector<CatalogEntry>& entries, const Edition& edition, const ImageDetails* details, const std::vector<UpdateRow>& list, const std::vector<OnDisk>& files) {
+std::vector<FoundRow> foundRows(const std::vector<CatalogEntry>& entries, const Edition& edition, const ImageDetails* details, const std::vector<UpdateRow>& list, const std::vector<OnDisk>& files, int months) {
     // An image tells no date of its .NET updates. Microsoft gives newer ones higher numbers
     auto numberOf = [](const std::wstring& kb) { return _wtoi(kb.c_str() + std::min(kb.find_first_of(L"0123456789"), kb.size())); };
     int net = 0;
     if (details) for (auto& i : details->updates) if (i.state == PackageState::Installed && i.name.starts_with(L"Package_for_DotNetRollup")) net = std::max(net, numberOf(i.kb));
+    const auto family = familyOf(edition.build);
     const auto versions = catalogVersionsOf(edition);
+    auto names = [](const CatalogEntry& e, const std::wstring& v) { return std::ranges::count(e.versions, v) > 0; };
+    auto buildOfVersion = [&](const std::wstring& v) { for (auto b = family; b < family + 1000; b++) if (displayVersion(b) == v) return b; return edition.build; };
     // Only the newest updates of 24H2 and later have a build number in their title. For the others, what the image has tells how old it is
     std::string since;
     if (details) for (auto& e : entries) if (!e.dotnet && std::ranges::any_of(details->updates, [&](auto& i) { return i.kb == e.kb && i.state == PackageState::Installed; })) since = std::max(since, e.date);
     // Windows 10 can have .NET 4.8 or 4.8.1, with an update for each and one for both
     static const std::wregex framework(L"\\.NET Framework ([0-9., and]+) for Windows");
     auto netOf = [](const CatalogEntry& e) { std::wsmatch m; return e.dotnet && std::regex_search(e.title, m, framework) ? m[1].str() : L""; };
-    const bool ten = familyOf(edition.build) == 19041;
+    const bool ten = family == 19041;
     // Titles from before 2025-07-22 have no build number. An update is older than each one that came later
     auto below = [&](const CatalogEntry& e) {
         uint32_t next = UINT32_MAX;
@@ -516,13 +550,14 @@ std::vector<FoundRow> foundRows(const std::vector<CatalogEntry>& entries, const 
         return next;
     };
     std::vector<FoundRow> rows;
-    static const std::wregex named(L",?( [Vv]ersion)? (\\d\\dH\\d|2004)\\b");    // all rows are for the version of the image, whatever the first title of an update names
+    static const std::wregex named(L",?( [Vv]ersion)? (\\d\\dH\\d|2004)\\b");    // an update has a title for each version, and this is the first of them. A row for other versions says so itself
     for (auto e : entries) {
-        if (e.kb == kCheckpointKb) e.ubr = checkpointOfFamily(familyOf(edition.build));
-        if (!e.versions.empty() && std::ranges::none_of(versions, [&](auto& v) { return std::ranges::count(e.versions, v) > 0; })) continue;
-        FoundRow r{e, std::regex_replace(titleOf({e}), named, L""), e.ubr ? std::to_wstring(edition.build) + L"." + std::to_wstring(e.ubr) : L""};
+        if (e.kb == kCheckpointKb) e.ubr = checkpointOfFamily(family);
+        const bool other = !e.versions.empty() && std::ranges::none_of(versions, [&](auto& v) { return names(e, v); });
+        FoundRow r{e, std::regex_replace(titleOf({e}), named, L""), e.ubr ? std::to_wstring(other ? buildOfVersion(e.versions[0]) : edition.build) + L"." + std::to_wstring(e.ubr) : L""};
+        if (other) r.other = L"for " + versionsText(e.versions, L"and") + L" PCs";
         r.installed = (e.ubr && e.ubr == edition.spBuild) || (details && std::ranges::any_of(details->updates, [&](auto& i) { return i.kb == e.kb && i.state == PackageState::Installed; }));
-        r.older = !r.installed && (e.dotnet ? numberOf(e.kb) < net : e.ubr ? e.ubr < edition.spBuild : !e.date.empty() && (below(e) <= edition.spBuild || e.date < since));
+        r.older = !r.installed && (e.dotnet ? !other && numberOf(e.kb) < net : e.ubr ? e.ubr < edition.spBuild : !e.date.empty() && (below(e) <= edition.spBuild || e.date < since));
         if (ten && e.dotnet) r.title = std::regex_replace(r.title, std::wregex(L"\\.NET.*"), L".NET " + netOf(e));
         r.listed = std::ranges::any_of(list, [&](auto& u) { return u.info.kb == e.kb; });
         std::map<std::wstring, const OnDisk*> parts;      // by name: one can be in both folders
@@ -561,23 +596,45 @@ std::vector<FoundRow> foundRows(const std::vector<CatalogEntry>& entries, const 
             return !a.entry.date.empty() && !b.entry.date.empty() && a.entry.date < b.entry.date;
         };
         auto isOne = [&](const FoundRow& r) { return r.entry.dotnet == kind.first && netOf(r.entry) == kind.second; };
-        const FoundRow* newest = nullptr;
-        for (auto& r : rows) if (isOne(r) && !r.entry.preview && (!newest || before(*newest, r))) newest = &r;
-        if (newest) for (auto& r : rows) if (isOne(r) && r.entry.kb != kCheckpointKb && before(r, *newest)) r.coveredBy = newest->entry.kb;
+        // One for several versions is replaced when each of them has a newer one. All versions of Windows 10 have the same updates
+        auto isFor = [&](const FoundRow& r, const std::wstring& v) { return ten || r.entry.versions.empty() || names(r.entry, v); };
+        std::map<std::wstring, const FoundRow*> newest;
+        for (auto& v : versionsOfFamily(family)) for (auto& r : rows) if (isOne(r) && isFor(r, v) && !r.entry.preview) if (auto& n = newest[v]; !n || before(*n, r)) n = &r;
+        for (auto& r : rows) if (isOne(r)) {
+            std::wstring by;
+            bool all = true;
+            for (auto& v : versionsOfFamily(family)) if (isFor(r, v)) {
+                const auto n = newest[v];
+                if (!n || !before(r, *n)) all = false;
+                else if (by.empty() || std::ranges::count(versions, v)) by = n->entry.kb;
+            }
+            if (all && !isKnownCheckpoint(r.entry.kb)) r.coveredBy = by;
+        }
     }
-    tickDefault(rows);
+    tickDefault(rows, months);
     return rows;
 }
 
-void tickDefault(std::vector<FoundRow>& rows) {
+void tickDefault(std::vector<FoundRow>& rows, int months) {
     for (auto& r : rows) r.ticked = false;
-    for (auto i : shownRows(rows, kDefaultMonths, Show::NotInstalled, L"")) rows[i].ticked = rows[i].can() && !(rows[i].entry.dotnet && rows[i].entry.title.find(L"Windows 10") != std::wstring::npos && rows[i].entry.title.find(L"4.8.1") != std::wstring::npos);
+    for (auto i : shownRows(rows, months, Show::NotInstalled, L"")) rows[i].ticked = rows[i].can() && rows[i].other.empty() && !(rows[i].entry.dotnet && rows[i].entry.title.find(L"Windows 10") != std::wstring::npos && rows[i].entry.title.find(L"4.8.1") != std::wstring::npos);
+}
+
+namespace {
+
+// Whether a row is of the last months, counted from the newest for the version of the image: another version can get updates when its own have ended. From the newest of all if it has none
+std::function<bool(const FoundRow&)> within(const std::vector<FoundRow>& rows, int months) {
+    auto monthOf = [](const FoundRow& r) { return r.entry.date.size() < 7 ? 0 : std::atoi(r.entry.date.c_str()) * 12 + std::atoi(r.entry.date.c_str() + 5); };
+    int newest = 0;
+    for (auto& r : rows) if (r.other.empty()) newest = std::max(newest, monthOf(r));
+    if (!newest) for (auto& r : rows) newest = std::max(newest, monthOf(r));
+    return [=](const FoundRow& r) { return !months || !monthOf(r) || monthOf(r) > newest - months; };          // 0: the catalog gave no date
+}
+
 }
 
 std::vector<size_t> shownRows(const std::vector<FoundRow>& rows, int months, Show show, std::wstring text) {
-    auto monthOf = [](const FoundRow& r) { return r.entry.date.size() < 7 ? 0 : std::atoi(r.entry.date.c_str()) * 12 + std::atoi(r.entry.date.c_str() + 5); };
-    int newest = 0;
-    for (auto& r : rows) newest = std::max(newest, monthOf(r));
+    const auto now = within(rows, months);
     text = lower(trimmed(text));
     // The same update is 26100.9711, 26200.9711 and 26300.9711: only the version of the image is in the list
     auto hasBuild = [build = text.starts_with(L"10.0.") ? text.substr(5) : text](const FoundRow& r) {
@@ -588,10 +645,8 @@ std::vector<size_t> shownRows(const std::vector<FoundRow>& rows, int months, Sho
     std::vector<size_t> shown;
     for (size_t i = 0; i < rows.size(); i++) {
         auto& r = rows[i];
-        const int month = monthOf(r);
-        const bool now = !months || !month || month > newest - months;         // 0: the catalog gave no date
         const bool kind = show == Show::All || (show == Show::Downloaded ? r.file != FileState::None : !r.installed);
-        if (text.empty() ? now && kind : lower(r.entry.kb + L" " + r.title).find(text) != text.npos || hasBuild(r)) shown.push_back(i);
+        if (text.empty() ? now(r) && kind : lower(r.entry.kb + L" " + r.title).find(text) != text.npos || hasBuild(r)) shown.push_back(i);
     }
     return shown;
 }
@@ -613,7 +668,17 @@ std::wstring checkedText(const std::vector<FoundRow>& rows, const std::vector<si
 
 namespace {
 
-std::wstring monthsText(std::vector<CatalogMonth> months) {                    // "2026-08, 2026-11 to 2027-01"
+std::wstring monthsText(const std::vector<CatalogMonth>& all, uint32_t family) {               // "2026-08, 2026-11 to 2027-01", or "24H2 2026-08, 25H2 2026-08"
+    if (family != 19041 && versionsOfFamily(family).size() > 1) {              // of Windows 10 a month is that of all versions
+        std::wstring text;
+        for (auto& v : versionsOfFamily(family)) {
+            std::vector<CatalogMonth> its;
+            for (auto& m : all) if (m.version == v) its.push_back(m);
+            if (!its.empty()) text += (text.empty() ? L"" : L", ") + v + L" " + monthsText(its, 0);
+        }
+        return text;
+    }
+    auto months = all;
     std::ranges::sort(months, {}, &CatalogMonth::month);
     auto count = [](const CatalogMonth& m) { return std::stoi(m.month) * 12 + std::stoi(m.month.substr(5)); };
     std::wstring text;
@@ -626,21 +691,29 @@ std::wstring monthsText(std::vector<CatalogMonth> months) {                    /
 
 }
 
-std::wstring emptyText(const std::vector<CatalogMonth>& all, const std::vector<std::wstring>& versions) {
+std::wstring versionsText(const std::vector<std::wstring>& versions, const wchar_t* last) {
+    std::wstring text;
+    for (size_t i = 0; i < versions.size(); i++) text += (!i ? L"" : i + 1 < versions.size() ? L", " : L" " + std::wstring(last) + L" ") + versions[i];
+    return text;
+}
+
+std::wstring emptyText(const std::vector<CatalogMonth>& all, uint32_t family) {
+    const auto& versions = versionsOfFamily(family);
     std::wstring nothing;
     std::vector<CatalogMonth> late;
     for (auto& m : all) if (std::ranges::count(versions, m.version) && !m.gone) {
         if (m.month.empty()) nothing += (nothing.empty() ? L"" : L", ") + m.version;
         else late.push_back(m);
     }
-    if (!late.empty()) nothing += (nothing.empty() ? L"" : L", ") + monthsText(late);
+    if (!late.empty()) nothing += (nothing.empty() ? L"" : L", ") + monthsText(late, family);
     return nothing.empty() ? L"" : L"The catalog gave nothing for " + nothing + L". Refresh asks again.";
 }
 
-std::wstring goneText(const std::vector<CatalogMonth>& all, const std::vector<std::wstring>& versions) {
+std::wstring goneText(const std::vector<CatalogMonth>& all, uint32_t family) {
+    const auto& versions = versionsOfFamily(family);
     std::vector<CatalogMonth> gone;
     for (auto& m : all) if (std::ranges::count(versions, m.version) && m.gone) gone.push_back(m);
-    return gone.empty() ? L"" : L"Microsoft no longer offers the updates of " + monthsText(gone) + L".";
+    return gone.empty() ? L"" : L"Microsoft no longer offers the updates of " + monthsText(gone, family) + L".";
 }
 
 std::wstring clockText(const std::string& today, const std::vector<CatalogEntry>& entries, uint32_t family) {
@@ -666,12 +739,18 @@ std::wstring binText(size_t moved, size_t gone, const std::vector<std::wstring>&
     return stopped ? L"Stopped. " + text : text + error;
 }
 
-std::vector<std::wstring> supersededFiles(const std::vector<FoundRow>& rows) {
+std::vector<size_t> supersededRows(const std::vector<FoundRow>& rows, int months, Show show, const std::wstring& text) {
+    auto old = shownRows(rows, 0, show, text);
+    std::erase_if(old, [&, now = within(rows, months)](size_t i) { return rows[i].coveredBy.empty() || rows[i].listed || now(rows[i]); });
+    return old;
+}
+
+std::vector<std::wstring> supersededFiles(const std::vector<FoundRow>& rows, const std::vector<size_t>& of) {
     std::vector<std::wstring> files;
     auto filesOf = [](const FoundRow& r) { auto all = r.more; if (!r.path.empty()) all.insert(all.begin(), r.path); return all; };
     std::vector<std::wstring> needed;                     // two updates can have a file in common
-    for (auto& r : rows) if (r.coveredBy.empty() || r.listed) std::ranges::move(filesOf(r), std::back_inserter(needed));
-    for (auto& r : rows) if (!r.coveredBy.empty() && !r.listed) for (auto& f : filesOf(r)) if (!std::ranges::count(needed, f) && !std::ranges::count(files, f)) files.push_back(f);
+    for (size_t i = 0; i < rows.size(); i++) if (!std::ranges::count(of, i)) std::ranges::move(filesOf(rows[i]), std::back_inserter(needed));
+    for (auto i : of) for (auto& f : filesOf(rows[i])) if (!std::ranges::count(needed, f) && !std::ranges::count(files, f)) files.push_back(f);
     return files;
 }
 
@@ -682,8 +761,34 @@ std::vector<std::wstring> listedFiles(const std::vector<UpdateRow>& now, const s
     return files;
 }
 
+bool isKnownCheckpoint(const std::wstring& kbOrFile) {
+    if (kbOrFile.empty()) return false;
+    if (same(kbOrFile, kCheckpointKb) || isCheckpoint(kbOrFile)) return true;
+    const auto low = lower(kbOrFile), base = lower(fileOf(kbOrFile));
+    try {
+        const auto text = loadList(L"checkpoints.txt");
+        for (size_t at = 0; at < text.size();) {
+            const auto end = std::min(text.find('\n', at), text.size());
+            auto line = lower(trimmed(wide(std::string_view(text).substr(at, end - at))));
+            at = end + 1;
+            if (line.empty()) continue;
+            if (low == line || base == line || (line.starts_with(L"kb") && base.find(line) != base.npos)) return true;
+        }
+    }
+    catch (const Error&) {}
+    return false;
+}
+
+std::wstring whyNotDeleted(const UpdateInfo& u, const std::vector<std::wstring>& elsewhere, const std::vector<std::wstring>& made) {
+    auto in = [&](const std::vector<std::wstring>& files) { return std::ranges::any_of(files, [&](auto& f) { return same(f, u.file); }); };
+    if (isKnownCheckpoint(u.kb) || isKnownCheckpoint(u.file)) return L"Newer updates build on " + (u.kb.empty() ? std::wstring(kCheckpointKb) : u.kb) + L".";
+    if (in(elsewhere)) return L"It is on the list of another image, too. Take it off there first.";
+    if (in(made)) return L"It is in a temporary WinSxS folder. If that folder has to be made again, the file is needed. Delete the folder on Home first.";
+    return L"";
+}
+
 std::vector<std::wstring> notListed(std::vector<std::wstring> files, const std::vector<UpdateRow>& list) {
-    std::erase_if(files, [&](auto& f) { return std::ranges::any_of(list, [&](auto& u) { return same(u.info.file, f) || (isCatalogName(f) && same(fileOf(u.info.file), fileOf(f))) || (u.info.kb == kCheckpointKb && lower(fileOf(f)).find(lower(kCheckpointKb)) != std::wstring::npos); }); });
+    std::erase_if(files, [&](auto& f) { return std::ranges::any_of(list, [&](auto& u) { return same(u.info.file, f) || (isCatalogName(f) && same(fileOf(u.info.file), fileOf(f))) || (u.info.kb == kCheckpointKb && isCheckpoint(f)) || (!u.info.kb.empty() && isKnownCheckpoint(u.info.kb) && lower(fileOf(f)).find(lower(u.info.kb)) != f.npos); }); });
     return files;
 }
 
@@ -700,7 +805,10 @@ std::vector<Step> stepsOf(const BuildOrder& o, uint64_t staged) {
 }
 
 bool startsFresh(const std::vector<UpdateInfo>& in, const std::vector<UpdateRow>& list) {
-    return std::ranges::any_of(in, [&](auto& i) { return std::ranges::none_of(list, [&](auto& u) { return sameUpdate(u.info, i); }); });
+    auto has = [](auto& all, auto& u, auto info) { return std::ranges::any_of(all, [&](auto& a) { return sameUpdate(info(a), u); }); };
+    if (std::ranges::any_of(in, [&](auto& i) { return !has(list, i, [](auto& r) { return r.info; }); })) return true;
+    // .NET 3.5 has to go in before the monthly updates, which are not loaded a second time for it
+    return !in.empty() && std::ranges::any_of(list, [&](auto& u) { return loadKey(u.info, INT_MAX).kind == 0 && !has(in, u.info, [](auto& i) { return i; }); });
 }
 
 std::vector<Need> spaceFor(const BuildOrder& o, uint64_t staged) {
@@ -752,10 +860,148 @@ Question stopQuestion(Busy what, bool closing) {
 
 std::wstring dismFor(const std::wstring& wim) { return L"DISM /Online /Cleanup-Image /RestoreHealth /Source:\"wim:" + wim + L":1\" /LimitAccess"; }
 
+std::wstring dismCommandFor(RepairMode mode, const std::wstring& wim) {
+    if (mode == RepairMode::WinPe)
+        return L"DISM /Image:D:\\ /Cleanup-Image /RestoreHealth /Source:\"wim:" + wim + L":1\" /LimitAccess /ScratchDir:D:\\Temp\\DismScratch";
+    if (mode == RepairMode::Mounted)
+        return L"DISM /Image:C:\\Mount /Cleanup-Image /RestoreHealth /Source:\"wim:" + wim + L":1\" /LimitAccess";
+    return dismFor(wim);
+}
+
+std::wstring dismHelpFor(RepairMode mode) {
+    if (mode == RepairMode::WinPe)
+        return L"Drive letters can be different in WinPE. Replace D: with the drive of the Windows to repair, and make the folder D:\\Temp\\DismScratch first. Then run: sfc /scannow /offbootdir=D:\\ /offwindir=D:\\Windows";
+    if (mode == RepairMode::Mounted)
+        return L"Replace C:\\Mount with the folder where your offline WIM is mounted.";
+    return L"Run it as administrator on the PC, then run sfc /scannow.";
+}
+
+std::string winpeRepairScript() {
+    return
+        "# WinSxSForge WinPE offline repair helper\r\n"
+        "# Start it in WinPE, which must have PowerShell, from the folder with the WIM:\r\n"
+        "#   powershell -ExecutionPolicy Bypass -File Repair-OfflineWinPE.ps1\r\n"
+        "param([string]$OsDrive, [string]$WimPath)\r\n"
+        "$ErrorActionPreference = 'Stop'\r\n"
+        "$here = Split-Path -Parent $MyInvocation.MyCommand.Path\r\n"
+        "function Select-One([string]$What, [string[]]$Items) {\r\n"
+        "    if ($Items.Count -eq 1) { return $Items[0] }\r\n"
+        "    for ($i = 0; $i -lt $Items.Count; $i++) { Write-Host \"  $($i + 1)  $($Items[$i])\" }\r\n"
+        "    do { $n = (Read-Host \"$What (1-$($Items.Count))\") -as [int] } until ($n -ge 1 -and $n -le $Items.Count)\r\n"
+        "    return $Items[$n - 1]\r\n"
+        "}\r\n"
+        "if (-not $OsDrive) {\r\n"
+        "    $found = @([System.IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady -and $_.Name -ne \"$env:SystemDrive\\\" } | ForEach-Object { $_.Name.TrimEnd('\\') } |\r\n"
+        "        Where-Object { (Test-Path \"$_\\Windows\\System32\\config\\SOFTWARE\") -and (Test-Path \"$_\\Windows\\WinSxS\") })\r\n"
+        "    if (-not $found) {\r\n"
+        "        Write-Warning 'No offline Windows was found. If its drive is locked by BitLocker, unlock it first: manage-bde -unlock C: -RecoveryPassword <key>'\r\n"
+        "        exit 1\r\n"
+        "    }\r\n"
+        "    $OsDrive = Select-One 'Which Windows is to be repaired?' $found\r\n"
+        "}\r\n"
+        "$OsDrive = $OsDrive.TrimEnd('\\')\r\n"
+        "Write-Host \"Offline Windows found on $OsDrive\" -ForegroundColor Cyan\r\n"
+        "# The build is only shown. A damaged registry does not stop the repair\r\n"
+        "$hiveKey = 'HKLM\\ForgeOfflineSW'\r\n"
+        "& reg.exe load $hiveKey \"$OsDrive\\Windows\\System32\\config\\SOFTWARE\" | Out-Null\r\n"
+        "if ($LASTEXITCODE -eq 0) {\r\n"
+        "    try {\r\n"
+        "        $cv = Get-ItemProperty \"Registry::HKEY_LOCAL_MACHINE\\ForgeOfflineSW\\Microsoft\\Windows NT\\CurrentVersion\"\r\n"
+        "        Write-Host \"Detected OS: $($cv.DisplayVersion) ($($cv.CurrentBuildNumber).$($cv.UBR))\" -ForegroundColor Green\r\n"
+        "    } catch { Write-Warning \"The build cannot be read: $_\" }\r\n"
+        "    finally { $cv = $null; [gc]::Collect(); [gc]::WaitForPendingFinalizers(); & reg.exe unload $hiveKey | Out-Null }\r\n"
+        "}\r\n"
+        "if (-not $WimPath) {\r\n"
+        "    $wims = @(Get-ChildItem -Path $here -Filter '*.wim' -File | Sort-Object LastWriteTime -Descending)\r\n"
+        "    if ($wims.Count -eq 0) { Write-Warning \"No .wim file found in $here\"; exit 1 }\r\n"
+        "    $WimPath = Select-One 'Which WIM fits this Windows?' $wims.FullName\r\n"
+        "}\r\n"
+        "$scratch = \"$OsDrive\\Temp\\DismScratch\"\r\n"
+        "New-Item -ItemType Directory -Path $scratch -Force | Out-Null\r\n"
+        "$stamp = Get-Date -Format 'yyyyMMdd_HHmmss'\r\n"
+        "$dismLog = Join-Path $here \"WinPE_DISM_$stamp.log\"\r\n"
+        "try { New-Item -ItemType File -Path $dismLog | Out-Null } catch { $dismLog = \"$OsDrive\\Temp\\WinPE_DISM_$stamp.log\" }   # a share can be read-only\r\n"
+        "Write-Host \"Running offline DISM RestoreHealth from $WimPath ...\" -ForegroundColor Cyan\r\n"
+        "& DISM.exe \"/Image:$OsDrive\\\" /Cleanup-Image /RestoreHealth \"/Source:wim:$($WimPath):1\" /LimitAccess \"/ScratchDir:$scratch\" \"/LogPath:$dismLog\"\r\n"
+        "$rc = $LASTEXITCODE\r\n"
+        "Remove-Item -Path $scratch -Recurse -Force -ErrorAction SilentlyContinue\r\n"
+        "if ($rc -ne 0 -and $rc -ne 3010) { Write-Warning \"Offline DISM failed (exit $rc). Log: $dismLog\"; exit $rc }\r\n"
+        "Write-Host 'Offline DISM succeeded. Running offline SFC...' -ForegroundColor Green\r\n"
+        "& sfc.exe /scannow \"/offbootdir=$OsDrive\\\" \"/offwindir=$OsDrive\\Windows\"\r\n"
+        "exit $LASTEXITCODE\r\n";
+}
+
+uint32_t familyIn(const std::wstring& made) {
+    const auto list = listFrom(made);
+    const auto family = list ? familyOf(_wtoi(list->build.c_str())) : 0;
+    return std::ranges::find(kFamilies, family) == std::end(kFamilies) ? 0 : family;
+}
+
+std::wstring placeKey(Target target, uint32_t family) { return (target == Target::Share ? L"CopyShare" : target == Target::Folder ? L"CopyFolder" : L"CopyUsb") + std::to_wstring(family); }
+
+// Windows 11 has a 22H2 too
+std::wstring alwaysText(uint32_t family) { return L"Always do this for " + (family ? (family == 19041 ? L"Windows 10 " : L"") + versionsText(versionsOfFamily(family), L"and") : L"WIMs of this Windows"); }
+
+bool hasPlace(const Choices& c, uint32_t family) { return c.always.contains({c.target, family}); }
+
+Place placeFor(const Choices& c, uint32_t family) {
+    if (const auto at = c.always.find({c.target, family}); at != c.always.end()) return at->second;
+    return {c.target == Target::Share ? c.share : c.target == Target::Folder ? c.folder : L""};
+}
+
+void keepPlace(Choices& c, uint32_t family, const Place& place, bool always) {
+    if (always && family && (c.target != Target::Usb || place.serial)) {
+        c.always[{c.target, family}] = place;
+        // It was the last one while it was typed. Now it is only for this Windows: a WIM of another one must not go there by an oversight
+        for (auto last : {&c.share, &c.folder}) if (same(*last, place.dir)) last->clear();
+    }
+    else if (!hasPlace(c, family) && c.target != Target::Usb) (c.target == Target::Share ? c.share : c.folder) = place.dir;
+}
+
+bool isSaved(const Choices& c, uint32_t family, const Place& place) {
+    const auto at = c.always.find({c.target, family});
+    return at != c.always.end() && at->second.dir == place.dir && at->second.list == place.list && at->second.serial == place.serial && at->second.retire == place.retire && at->second.winpeScript == place.winpeScript;
+}
+
+void forgetPlace(Choices& c, uint32_t family, const Place& place) {
+    c.always.erase({c.target, family});
+    keepPlace(c, family, place, false);
+}
+
 std::wstring targetProblem(Target target, const std::wstring& typed) {
-    if (target == Target::Usb) return typed.empty() ? L"No USB drive is there. Plug one in." : L"";
+    if (target == Target::Usb && typed.empty()) return L"No USB drive is there. Plug one in.";
+    if (target == Target::Usb && (typed.find(L':', 2) != typed.npos || typed.find(L"\\\\") == 2)) return L"This folder is not on the drive that is chosen above. Choose its drive there, and type only the folder, such as RepairWim.";
     if (target == Target::Share && !typed.starts_with(L"\\\\")) return L"Type the path of a share, such as \\\\server\\share\\RepairWim.";
     return folderProblem(typed);
+}
+
+std::wstring driveFor(const Place& place, const std::vector<Drive>& drives, const std::wstring& now) {
+    if (!place.serial && !now.empty()) return now;        // one without a serial number is known by its letter only
+    auto fits = [&](const Drive& d) { return !place.serial || d.serial == place.serial; };
+    // shortcut: of two drives with the same serial number (one is a clone) the first is taken, until one is chosen by hand
+    auto d = std::ranges::find_if(drives, [&](auto& x) { return x.root == now && fits(x); });
+    if (d == drives.end()) d = std::ranges::find_if(drives, fits);
+    return d == drives.end() ? L"" : d->root;
+}
+
+std::wstring driveProblem(const Place& place, const std::vector<Drive>& drives, const std::wstring& root) {
+    if ((!place.serial && root.empty()) || std::ranges::any_of(drives, [&](auto& d) { return d.root == root && d.serial == place.serial; })) return L"";
+    return (place.label.empty() ? L"The chosen USB drive" : L"The USB drive " + place.label) + L" is not plugged in. Plug it in, or choose another one.";
+}
+
+std::wstring withoutDrive(const std::wstring& dir) { return dir.size() > 2 && dir.compare(1, 2, L":\\") == 0 ? dir.substr(3) : dir; }
+
+std::wstring onDrive(const std::wstring& typed, const std::wstring& root) {
+    auto folder = cleanFolder(typed);
+    if (!root.empty() && same(folder.substr(0, root.size()), root)) folder.erase(0, root.size());
+    return folder.starts_with(L'\\') && !folder.starts_with(L"\\\\") ? folder.substr(1) : folder;
+}
+
+std::wstring pickedUsb(const std::wstring& picked, const std::vector<Drive>& drives, std::wstring& root, std::wstring& folder) {
+    const auto d = std::ranges::find_if(drives, [&](auto& x) { return same(picked.substr(0, 3), x.root); });
+    if (d == drives.end()) return L"This folder is not on a USB drive. Choose one that is, or choose Folder above instead of USB drive.";
+    root = d->root, folder = onDrive(picked, root);
+    return L"";
 }
 
 // ---------------------------------------------------------------- Words

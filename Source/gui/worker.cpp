@@ -4,16 +4,12 @@
 
 namespace forge {
 
-namespace {
-
 std::wstring stamp() {                                    // "2026-12-22 14:05:09"
     SYSTEMTIME t;
     GetLocalTime(&t);
     wchar_t text[32];
     swprintf(text, std::size(text), L"%04d-%02d-%02d %02d:%02d:%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
     return text;
-}
-
 }
 
 Worker::Worker(HWND window) : window_(window) {

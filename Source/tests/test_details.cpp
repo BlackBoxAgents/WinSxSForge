@@ -2,6 +2,7 @@
 #include "details.h"
 #include "images.h"
 #include <algorithm>
+#include <climits>
 using namespace forge;
 namespace fs = std::filesystem;
 
@@ -138,4 +139,15 @@ TEST(details_has_update) {
     CHECK(!has(L"Package_for_RollupFix", L"26100.1742.1.10", 1742));             // the checkpoint
     CHECK(has(L"Package_for_DotNetRollup_481", L"10.0.9366.1") && !has(L"Package_for_DotNetRollup_481", L"10.0.937.9") && !has(L"Package_for_DotNetRollup_481", L"10.0.10011.1"));
     CHECK(!has(L"Package_for_Other", L"1.0.0.0") && !hasUpdate({}, {}, 26100));
+    d.updates[0].name = L"Package_for_DotNetRollup_481", d.updates[0].kb = L"KB5137282", d.updates[0].version = L"10.0.9366.2", d.updates[0].state = PackageState::Installed;          // the one of 26H2 can have the same version, and has other files
+    auto net = [&](const wchar_t* kb) { return hasUpdate(d, {.kb = kb, .version = L"10.0.9366.2", .package = L"Package_for_DotNetRollup_481"}, 26100); };
+    CHECK(net(L"KB5137282") && net(L"") && !net(L"KB5137299"));
+}
+
+TEST(details_load_order) {                                // each builds on those before it
+    auto update = [](const wchar_t* kb, const wchar_t* package, const wchar_t* version, uint32_t ubr = 0, bool net = false) { UpdateInfo u; u.kb = kb, u.package = package, u.version = version, u.ubr = ubr, u.dotnet = net; return u; };
+    const auto stack = loadKey(update(L"KB1", L"Package_for_ServicingStack_1704", L"19041.1704.1.6"), INT_MAX), before = loadKey(update(L"KB9", L"Package_for_RollupFix", L"19041.1645.1.11", 1645), INT_MAX), month = loadKey(update(L"KB2", L"Package_for_RollupFix", L"19041.1706.1.7", 1706), INT_MAX);
+    const auto same = loadKey(update(L"KB0", L"Package_for_RollupFix", L"19041.1704.1.1", 1704), INT_MAX), enable = loadKey(update(L"KB3", L"Package_for_KB5054156", L"26100.1.1.1"), INT_MAX), net = loadKey(update(L"KB4", L"Package_for_DotNetRollup_481", L"10.0.9366.1", 0, true), INT_MAX);
+    const auto netfx3 = loadKey(update(L"", L"Microsoft-Windows-NetFx3-OnDemand-Package", L"10.0.26100.1"), INT_MAX);
+    CHECK(netfx3 < before && before < stack && stack < same && stack < month && month < enable && enable < net && net < loadKey({}, INT_MAX));
 }

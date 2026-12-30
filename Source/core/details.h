@@ -1,5 +1,7 @@
 // What an edition of an image has installed, and what an update file is, without loading either
 #pragma once
+#include <array>
+#include <compare>
 #include <string>
 #include <vector>
 #include "util.h"
@@ -25,7 +27,10 @@ struct UpdateInfo {
     uint64_t size = 0, unpack = 0; uint32_t ubr = 0;      // unpack: what it needs in %TEMP% while it is loaded. ubr: of a cumulative update of Windows, else 0
     bool dotnet = false, needed = true;                   // needed false: recovery or setup files, nothing for a repair source
 };
-UpdateInfo peekUpdate(const std::wstring& file, uint32_t family, Progress&);  // family: 26100, not 26200. Throws Error in words if it is no update for it
+UpdateInfo peekUpdate(const std::wstring& file, uint32_t family, Progress&);  // family: 26100, not 26200; 0 for any. Throws Error in words if it is no update for it
+// What is loaded first is less: updates of Windows by the number of the servicing stack, then by their build, then those of .NET by their version, then what cannot be read
+struct LoadKey { int kind = 3, stack = 0; uint32_t build = 0; std::array<uint32_t, 4> version{}; int kb = 0; auto operator<=>(const LoadKey&) const = default; };
+LoadKey loadKey(const UpdateInfo&, int stack);            // stack: loadOrder() of its file
 bool hasUpdate(const ImageDetails&, const UpdateInfo&, uint32_t family);       // installed in this version. An older one is not, whatever is newer: the image lacks its files, and PCs on its build need them. Never true for the checkpoint, which later ones build on
 
 }

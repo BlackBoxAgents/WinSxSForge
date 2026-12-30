@@ -15,6 +15,7 @@ void Frame::makeUpdates() {
     p.button(IDC_UP_FILE, Kind::Flat, Icon::File, L"File");
     p.button(IDC_UP_DIR, Kind::Flat, Icon::Folder, L"Directory");
     p.button(IDC_UP_DOWNLOAD, Kind::Flat, Icon::Download, L"Download");
+    p.button(IDC_UP_SXS, Kind::Flat, Icon::Add, L"ISO .NET 3.5");
     ups_ = &p.grid(IDC_UPDATES, L"Updates to add", {{L"Name"}, {L"Article"}, {L"Build date"}, {L"Version"}, {L"Path", false, 190}, {L"Size (MB)", true}});
     p.label(IDC_UP_EMPTY, L"No updates added. You can also build without any: the WIM then has the image as it is.", {Tone::Mute, Font::Text, true, DT_CENTER});
     p.label(IDC_PACKS_TAB, L"Existing packages");
@@ -23,7 +24,7 @@ void Frame::makeUpdates() {
 
     ups_->onSelect = [this](int row) { update_ = row; showFrame(); };
     ups_->onKey = [this](int key) { if (key == VK_DELETE && IsWindowEnabled(main_.item(IDC_UP_OFF))) takeOff(); };
-    ups_->onMenu = [this](int, POINT at) { if (int chosen = menu(at, {{IDC_UP_WHERE, {Icon::Folder, L"Open file location"}}, {0, {}}, {IDC_UP_OFF, {Icon::Forget, L"Take off the list\tDel"}}})) command(chosen, BN_CLICKED); };
+    ups_->onMenu = [this](int, POINT at) { if (int chosen = menu(at, {{IDC_UP_WHERE, {Icon::Folder, L"Open file location"}}, {0, {}}, {IDC_UP_OFF, {Icon::Forget, L"Take off the list\tDel"}}, {IDC_UP_ERASE, {Icon::Bin, L"Delete the file..."}}})) command(chosen, BN_CLICKED); };
     packs_->onOpen = [this](int row) {
         auto rows = packRows(loaded_ && loaded_->details ? &*loaded_->details : nullptr, closedPacks_);
         if (row >= (int)rows.size() || rows[row].key.empty()) return;
@@ -48,7 +49,7 @@ int Frame::layoutUpdates(int w, int h) {
     const bool two = wide >= 800;
     const int second = two ? std::max(300, (wide - 20) * 100 / 275) : wide, first = two ? wide - 20 - second : wide;
     int at = p.tab(IDC_UP_TAB, x, y) + 2;
-    for (int id : {IDC_UP_FILE, IDC_UP_DIR, IDC_UP_DOWNLOAD}) p.put(id, at, y + 1, p.width(id), 36), at += p.width(id);
+    for (int id : {IDC_UP_FILE, IDC_UP_DIR, IDC_UP_DOWNLOAD, IDC_UP_SXS}) if (id != IDC_UP_SXS || (loaded_ && loaded_->image.iso)) p.put(id, at, y + 1, p.width(id), 36), at += p.width(id);
     const int top = y + 38, room = std::max(h - top - 24, 250);
     int end;
     if (added_.empty()) {
@@ -74,12 +75,14 @@ void Frame::showUpdates() {
     GetLocalTime(&now);
     auto& p = updates_;
     const bool building = busy_ == Busy::Build, still = !closing_ && !building;
+    const auto& versions = versionsOfFamily(familyOf(loaded_->edition.build));
     p.text(IDC_UP_HINT, building ? L"The WIM is being built from this list. It can be changed again after that."
-                                 : L"Add the updates that go into the WIM. They must be for " + windowsName(loaded_->edition.build) + L" " + versionOf(loaded_->edition) + (catalogVersionsOf(loaded_->edition).size() == 1 ? L"." : L". Those of 2004 to 22H2 are the same."));
+                                 : L"Add the updates that go into the WIM. They must be for " + windowsName(loaded_->edition.build) + L" " + (versions.empty() ? versionOf(loaded_->edition) : versionsText(versions, L"or")) + L".");
     p.text(IDC_UP_NOTE, building ? L"" : checkpointHint(added_, loaded_->edition, loaded_->checkpoint && !startsFresh(loaded_->in, added_)));
     p.enable(IDC_UP_FILE, still);
     p.enable(IDC_UP_DIR, still);
     p.enable(IDC_UP_DOWNLOAD, still);
+    p.enable(IDC_UP_SXS, still && loaded_->image.iso);
     std::vector<GridRow> shown;
     for (auto& r : added_) {
         auto& u = r.info;
@@ -141,6 +144,22 @@ void Frame::addUpdateDirectory() {
     });
 }
 
+void Frame::addIsoSxs() {
+    if (!loaded_ || !loaded_->image.iso) return;
+    auto extracted = std::make_shared<std::vector<std::wstring>>();
+    const auto isoPath = loaded_->image.path;
+    const auto dest = joinPath(joinPath(choices_.downloads, updatesFolder(loaded_->edition)), L"sxs");
+    looking_++;
+    post(Light, [isoPath, dest, extracted](Progress& p) { *extracted = extractIsoNetFx3(isoPath, dest, p); }, [this, extracted, number = loaded_->number](std::exception_ptr e) {
+        looking_--;
+        if (wasCancelled(e) || !loaded_ || loaded_->number != number) return;
+        if (e) return tell(L"Could not read .NET Framework 3.5 from the ISO.", errorOf(e));
+        if (extracted->empty()) return tell(L"No .NET Framework 3.5 package in this ISO.", L"sources\\sxs has no NetFx3 OnDemand CAB.");
+        addUpdateFiles(*extracted);
+    });
+    showFrame();
+}
+
 void Frame::tellMessages(const std::vector<Message>& messages) {
     for (auto& m : messages) {
         std::wstring lines;
@@ -156,6 +175,51 @@ void Frame::takeOff() {
     if (update_ >= (int)added_.size()) update_--;
     changedOrder();
     show();
+}
+
+bool Frame::canErase() const { return !closing_ && loaded_ && busy_ != Busy::Build && !looking_ && update_ >= 0 && update_ < (int)added_.size(); }
+
+void Frame::eraseUpdate() {
+    if (!canErase()) return;
+    const auto no = L"The file is not deleted.";
+    auto made = std::make_shared<std::vector<std::wstring>>();
+    looking_++;                                           // nothing is built or loaded meanwhile
+    post(Light, [made, work = choices_.work](Progress& p) { *made = filesInFolders(work, p); }, [this, no, made, u = added_[update_].info, number = loaded_->number](std::exception_ptr e) {
+        looking_--;
+        if (wasCancelled(e)) return;
+        if (e) return tell(no, errorOf(e));
+        // Again after the question: the lists can have changed while it was open
+        auto still = [this, number, file = u.file] { return loaded_ && loaded_->number == number && busy_ != Busy::Build && !looking_ && !closing_ && std::ranges::any_of(added_, [&](auto& r) { return NoCaseEqual()(r.info.file, file); }); };
+        auto why = [this, u](const std::vector<std::wstring>& in) { return whyNotDeleted(u, listedFiles({}, lists_, loaded_->store), in); };
+        if (!still()) return;
+        if (const auto text = why(*made); !text.empty()) return tell(no, text);
+        dialog([this, no, u, still, why] {
+            if (!still()) return;
+            if (forge::show(window_, {L"Delete the file", L"Move this file to the Recycle Bin? It is taken off the list too.", L"", u.file, Icon::Warning, {{IDYES, L"Yes"}, {IDNO, L"No"}}, IDNO}) != IDYES) return;
+            if (!still()) return tell(no, L"The list has changed, or something else has begun.");
+            if (const auto text = why({}); !text.empty()) return tell(no, text);
+            looking_++;
+            auto moved = std::make_shared<bool>(true);
+            post(Light, [window = window_, work = choices_.work, u, moved](Progress& p) {
+                if (const auto text = whyNotDeleted(u, {}, filesInFolders(work, p)); !text.empty()) throw Error(utf8(text));
+                *moved = toRecycleBin(window, u.file, true);
+            }, [this, no, u, moved](std::exception_ptr e) {
+                looking_--;
+                if (wasCancelled(e)) return tell(no, L"It did not go to the Recycle Bin.");
+                if (e) return tell(no, errorOf(e));
+                const auto selected = update_ >= 0 && update_ < (int)added_.size() ? added_[update_].info.file : L"";
+                auto drop = [&](std::vector<UpdateRow>& list) { std::erase_if(list, [&](auto& r) { return NoCaseEqual()(r.info.file, u.file); }); };
+                drop(added_);
+                for (auto& [store, known] : lists_) drop(known.list);          // another image can have been loaded meanwhile
+                if (!NoCaseEqual()(selected, u.file)) for (size_t i = 0; i < added_.size(); i++) if (added_[i].info.file == selected) update_ = (int)i;
+                update_ = std::min(update_, (int)added_.size() - 1);
+                changedOrder();
+                if (!*moved) tell(L"The file is not in the Recycle Bin.", binText(0, 1, {}, false, L"") + L"\n\n" + u.file);
+            });
+            showFrame();
+        });
+    });
+    showFrame();
 }
 
 }

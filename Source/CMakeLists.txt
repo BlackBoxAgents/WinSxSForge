@@ -21,7 +21,7 @@ target_link_libraries(core PUBLIC bcrypt winhttp ole32 virtdisk cabinet delayimp
 target_link_options(core PUBLIC /DELAYLOAD:libwim-15.dll)          # lives in Tools, loaded by full path in wim.cpp
 
 file(GLOB TEST_SOURCES CONFIGURE_DEPENDS tests/test_*.cpp)
-add_executable(forge_tests tests/unit.cpp ${TEST_SOURCES} gui/model.cpp gui/jobs.cpp gui/diag.cpp gui/flow.cpp gui/tasks.cpp gui/worker.cpp)
+add_executable(forge_tests tests/unit.cpp ${TEST_SOURCES} gui/model.cpp gui/jobs.cpp gui/diag.cpp gui/flow.cpp gui/tasks.cpp gui/worker.cpp gui/ai.cpp gui/aipipe.cpp)
 target_include_directories(forge_tests PRIVATE gui)
 target_link_libraries(forge_tests PRIVATE core msdelta dbghelp oleaut32 shlwapi)       # CreateDeltaB makes the test deltas
 

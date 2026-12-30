@@ -343,7 +343,7 @@ void Frame::built(const BuildResult& r) {
         loaded_->in = std::move(in);
     }
     if (loaded_ && !r.temp.empty()) loaded_->place = r.temp;
-    if (made) wim_ = r.wim, copied_.clear(), refreshWims();
+    if (made) wim_ = r.wim, read_ = false, made_.clear(), copied_.clear(), refreshWims();              // what is on the page Copy is of the WIM before
     refreshTemps();
     askSpace();
 }

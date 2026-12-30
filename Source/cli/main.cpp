@@ -8,10 +8,12 @@
 // forge_cli wim <folder> [-Update]                makes WinSxS.wim of it. -Update: takes what has not changed from the one that is there
 // forge_cli look <image or update> [family]        what the program sees in it. Only reads
 // forge_cli build <image> <index> <work> <out.wim> [updates...]   the whole way: a temporary folder in work, then the WIM
+// forge_cli check-log <wim> <CBS.log or DISM.log> check whether the components named in a repair log are in the WIM
 // -AllowUnsigned, anywhere: takes updates that Microsoft did not sign. Only for tests, whose updates are fakes. The window program has nothing like it
 // FORGE_STOP_AT=<fault point>[:<n>]               for tests: the program kills itself there, the n-th time
 #include "cleanup.h"
 #include "details.h"
+#include "diagnose.h"
 #include "download.h"
 #include "images.h"
 #include "loader.h"
@@ -298,6 +300,15 @@ static void stopWhereAsked() {
     faultPoint = [](const wchar_t* at) { if (name == at && !--left) TerminateProcess(GetCurrentProcess(), 99); };
 }
 
+static int checkLogCmd(int argc, wchar_t** argv) {
+    if (argc != 4) return fprintf(stderr, "usage: forge_cli check-log <wim> <log>\n"), 2;
+    Progress progress;
+    cancelOnCtrlC(progress);
+    auto res = checkRepairLog(argv[2], argv[3], progress);
+    printf("%s\n", utf8(formatLogCheck(res)).c_str());
+    return std::ranges::any_of(res.components, [](auto& f) { return !f.inWim; }) ? 1 : 0;
+}
+
 int wmain(int argc, wchar_t** argv) {
     SetConsoleOutputCP(CP_UTF8);
     stopWhereAsked();
@@ -316,6 +327,7 @@ int wmain(int argc, wchar_t** argv) {
         if (argc >= 2 && std::wstring(argv[1]) == L"wim") return wim(argc, argv);
         if (argc >= 2 && std::wstring(argv[1]) == L"look") return look(argc, argv);
         if (argc >= 2 && std::wstring(argv[1]) == L"build") return build(argc, argv);
+        if (argc >= 2 && std::wstring(argv[1]) == L"check-log") return checkLogCmd(argc, argv);
         return load(argc, argv);
     }
     catch (const std::exception& e) { fprintf(stderr, "%s\n", e.what()); return 1; }

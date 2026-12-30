@@ -5,8 +5,10 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 #include <windows.h>
+#include "ai.h"
 #include "controls.h"
 #include "flow.h"
 #include "tasks.h"
@@ -42,6 +44,7 @@ private:
     void keepFocus();                                     // not on something that was hidden or disabled
 
     static constexpr UINT kNarrow = WM_APP + 20;          // the page has become narrow, or wide: the lists on Home show less, or more
+    static constexpr UINT kAi = WM_APP + 21;              // the AI connection has something for the log
     enum class Page { Home, Updates, Apply, Copy };
     void go(Page);
     void show();                                          // all, after anything has changed
@@ -96,8 +99,11 @@ private:
     void showUpdates();
     void addUpdateFiles(const std::vector<std::wstring>& files);
     void addUpdateDirectory();
+    void addIsoSxs();
     void tellMessages(const std::vector<Message>&);
     void takeOff();
+    bool canErase() const;                                // the file of the selected update
+    void eraseUpdate();                                   // asks first
     void openDownload();                                  // in frame_download.cpp: the window with the updates of the catalog
 
     // ---- frame_apply.cpp ----
@@ -122,13 +128,24 @@ private:
     void refreshDrives();
     void lookAtWim();                                     // what the chosen one is made of
     std::wstring target() const;                          // the folder, as it is typed or chosen
+    std::wstring typedPlace() const;
+    void showPlace();                                     // the one for the chosen WIM and kind, if one of them is another one now
+    void showDrive();                                     // the drive of place_, or the one that is chosen
+    void takeDrive();                                     // drive_ is the drive of place_ now
+    void changePlace();                                   // the user changed place_
     void copy();
 
     // ---- frame_dialogs.cpp ----
     void mainMenu();
     void settings();
+    void checkLog();
     void about();
     void report();
+
+    // ---- frame_ai.cpp ----
+    void setAi(bool);                                     // the connection for an AI program that reads
+    void tellAi();                                        // gives it a copy of what is shown now
+    void aiNews();
 
     HWND window_ = nullptr;
     Panel main_, home_, updates_, apply_, copy_;
@@ -142,6 +159,8 @@ private:
     HWND focus_ = nullptr;                                // where the keyboard was when the window was left
     std::wstring status_ = L"Ready";                      // when nothing runs
     Choices choices_;
+    std::unique_ptr<AiServer> ai_;                        // while the connection is on
+    std::wstring lastError_;                              // what tell() said last, if it was bad
 
     Home images_;
     bool listLost_ = false;                               // images.txt could not be read, so it is not written either
@@ -179,8 +198,15 @@ private:
 
     std::vector<WimFile> wims_;
     std::wstring wim_, made_;                             // the chosen one, and what it is made of
+    bool read_ = false;                                   // made_ is known. Until then nothing can be copied: it could go to the place of another Windows
+    uint32_t family_ = 0;                                 // of made_
+    Place place_;                                         // on the page. On a USB drive without the drive; "" for its top
+    Place chosen_;                                        // with the USB drive that was chosen last
+    bool always_ = false;                                 // place_ is the saved one. Else it counts for one copy, whatever is saved
+    std::optional<std::tuple<std::wstring, Target, uint32_t>> placeOf_;               // what place_ was looked up for
     std::vector<Drive> drives_;
     std::wstring drive_, copied_; Tone copiedTone_ = Tone::Mute;               // copied_: how the last copy ended
+    RepairMode repairMode_ = RepairMode::Online;
 };
 
 }

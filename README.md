@@ -2,12 +2,12 @@
 
 WinSxSForge makes a WIM that DISM can repair Windows 11 and Windows 10 from. It takes one edition of a Windows image (ISO, WIM, ESD or SWM), adds Microsoft's updates to its `WinSxS`, and packs that into one file. It can find the updates in the Microsoft Update Catalog and download them.
 
-**This is a test build, 0.06.** Tried so far: WIMs of Windows 11 24H2 Pro with 21 updates, 25H2 Pro with one, 23H2 Pro with a monthly and a .NET update, and Windows 10 2004 Pro with a monthly and a .NET update were made from real images and checked. DISM has repaired one file on one PC from a WIM with the same layout, but not yet from a WIM of this version. Keep the source you use now until PCs of your own have been repaired from the new one.
+**This is a test build, 0.09.** Tried with earlier builds: WIMs of Windows 11 24H2 Pro with 21 updates, 25H2 Pro with one, 23H2 Pro with a monthly and a .NET update, and Windows 10 2004 Pro with a monthly and a .NET update were made from real images and checked. DISM has repaired one file on one PC from a WIM with the same layout, but not yet from a WIM of this version. Keep the source you use now until PCs of your own have been repaired from the new one.
 
 ## What you need
 
 - A PC with Windows 11 24H2 or newer, x64.
-- `WinSxSForge_Setup.exe`. It installs into Program Files, which needs an administrator, or only for you, which does not. The page for another folder is only there when it installs for you, or when the installed program is outside Program Files: in a folder that every user can change, anybody could replace the program. An administrator can still name one with `/DIR="D:\Tools\WinSxSForge"`. The program itself never needs administrator rights.
+- `WinSxSForge_Setup.exe`. It installs into Program Files, which needs an administrator, or only for you, which does not. The page for another folder is only there when it installs for you, or when the installed program is outside Program Files: in a folder that every user can change, anybody could replace the program. An administrator can still name one with `/DIR="D:\Tools\WinSxSForge"`. The program itself never needs administrator rights. The program is not signed. So an antivirus such as Norton can first run a new version for about half a minute in a closed copy, end that, and start the program for real. Wait until the window has come back: what you do in the copy is lost.
 - An image of **Windows 11 22H2 or newer**, or of **Windows 10 2004 to 22H2**, x64. The PC that runs the program is another matter: it needs what the line above says. Other versions of Windows are shown in the list and cannot be loaded.
 - Best is an ISO as Microsoft has it. The program warns if an image has lost the original files that updates build on, and if it has no updates at all (a build number that ends in .1): such a WIM repairs only PCs of that first build until you add updates.
 - About 32 GB of free space for one image and two monthly updates. The program says how much it needs before it starts.
@@ -16,11 +16,20 @@ WinSxSForge makes a WIM that DISM can repair Windows 11 and Windows 10 from. It 
 ## Make a WIM
 
 1. **Home.** Press **File** for one image or **Directory** for all in a folder and its subfolders. Files that hold no Windows, such as a Linux ISO, are not added. Images are only read, never changed. Choose the edition and press **Load**. The program asks before it makes the temporary `WinSxS` folder, and a bar shows how far it is. When it is done, **Updates**, **Apply** and **Copy** come up at the left. In the images that were compared, Pro, Enterprise and Education have the same files, so one WIM is enough for them. Home and the N editions need one of their own.
-2. **Updates.** Add .msu or .cab files with **File** or **Directory**, or press **Download** (see below). Updates that the image already has are named and not added. On the right you see what is in the image. A PC is repaired with the files of the build it is on. So add the monthly update of each build that your PCs have, not only the newest.
+2. **Updates.** Add .msu or .cab files with **File** or **Directory**, or press **Download** (see below). If you loaded an ISO that includes `.NET Framework 3.5` in `sources\sxs`, press **ISO .NET 3.5** to include its base package first so monthly `.NET 3.5` updates are not left out. The ISO has the first version of .NET 3.5. Its newer files come only with monthly updates that you add to the list, not with those that the image already has. Updates that the image already has are named and not added. Updates for all versions of the same Windows family can be added, such as those of 24H2, 25H2 and 26H2 to an image of 24H2. They are loaded in the order that they build on each other, whatever order you add them in. Right-click an update to open its place, take it off the list, or delete its file: that asks first, then moves it to the Recycle Bin. On the right you see what is in the image. A PC is repaired with the files of the build it is on. So add the monthly update of each build that your PCs have, not only the newest.
 3. **Apply.** Choose the name and the folder, look at the notes, and press **Process**. A monthly update and the WIM took 20 to 60 minutes in the tests.
-4. **Copy**, if you want: to a network share, a folder or a USB drive. The copy is compared with the original. FAT32 cannot hold a file of 4 GB or more, so format a USB drive with NTFS or exFAT. If a copy was cut off, its part (`....wim.forge-tmp`) is deleted by the next copy to this folder.
+4. **Copy**, if you want: to a network share, a folder or a USB drive. The copy is compared with the original. FAT32 cannot hold a file of 4 GB or more, so format a USB drive with NTFS or exFAT; the USB drive list shows each partition's file system so you can avoid a FAT32 WinPE boot partition. If a copy was cut off, its part (`....wim.forge-tmp`) is deleted by the next copy to this folder.
+   - On a USB drive you can choose a folder. Leave it empty for the top of the drive.
+   - **Always do this for 24H2, 25H2 and 26H2** keeps the place (and copy options) for all WIMs of these versions, because they share their updates. 22H2 and 23H2, 26H1, and Windows 10 each have a place of their own, and so do share, folder and USB drive. If you change a saved place, the check mark goes away: the new one counts for one copy, and the saved one is offered again the next time. Check it again to save the new one instead. **Forget the saved place** is there only when there is one.
+   - A place on a USB drive belongs to that drive, whatever letter it gets. If it is not plugged in, the page says so and does not copy to another one. For a USB disk choose **USB drive** too: a place of the type **Folder** belongs to the drive letter, and another disk can have that letter later.
+   - **Also copy the list of patches** takes the text file along that tells what is in the WIM (including its SHA-256 checksum).
+   - **Then remove older WIMs of this Windows and edition there** is off until you check it. It names the files and asks each time. They are removed only when the new copy is complete and compared: only WIMs that this program made, that are older than the one you copy, of the same Windows version and edition, made from an image of the same build, and without an update that the new one lacks. The page says which older ones stay, and why. On a disk of this PC they go to the Recycle Bin. A share and a USB stick have none, so there they are deleted for good. With No the WIM is copied and the old ones stay. One that is in use stays, and the page says so.
+   - **Also write Repair-OfflineWinPE.ps1 beside the WIM** adds a script for a PC that does not start. Start it from a WinPE that has PowerShell: `powershell -ExecutionPolicy Bypass -File Repair-OfflineWinPE.ps1`. It finds the Windows on the disk, asks if there are several of them or several WIMs, and runs DISM and then `sfc` on it. It has not been tried in a real WinPE yet.
+   - Under **Repair a PC with it**, choose **Online Windows**, **WinPE offline (USB)**, or **Offline mounted WIM** to copy the matching DISM command.
 
 The name is `WinSxS_Win11-25H2_Pro_12-26.wim`: Windows and its version, edition, month and year. Each part can be left out, and the date can have the day in it. The build of the image is not in it, because updates are added; what the WIM is made of is shown on the page **Copy** when you choose it.
+
+Beside each WIM is a list of its patches, with the same name and `.txt`: the image, the edition, the build, the date, the updates in the order in which they were added, and what was left out. A `.txt` file of that name that the program did not write is not replaced when a WIM is made. For a WIM of an older version, **Copy** makes the list from what the WIM says of itself; the updates have no titles then.
 
 You can right-click an image to rename it, open its place, forget it or delete it. **Forget** leaves the file on the disk. **Delete** asks, then moves it to the Recycle Bin.
 
@@ -51,15 +60,20 @@ A folder that was made with a version before 0.04 has more parts left out. To ge
 
 If that matters, start from an image of the build your PCs have.
 
+An update also holds parts of features that the image does not have, and parts in other languages. Those are not added either. The log says how many there are for each update; they do not count as left out.
+
 ### The download window
 
-It lists the monthly and .NET updates that the Microsoft Update Catalog has for the Windows version of the loaded image. Windows 10 2004 to 22H2 have the same updates, so all of them are listed. Those of the last 6 months that the image does not have are checked, previews too. **Superseded** means only that a newer update came out: PCs that are still on that build need it. Uncheck the builds that none of your PCs has, because each monthly update is about 5 GB.
+It lists the monthly and .NET updates that the Microsoft Update Catalog has for the Windows family of the loaded image: 24H2, 25H2 and 26H2 are one family, 22H2 and 23H2 are one, and so is Windows 10 2004 to 22H2. 26H1 is on its own. Those of the last 6 months that the image does not have are checked, previews too. The months count back from the newest update for the version of the image. An update that is only for other versions than that of the image says so, such as "for 26H2 PCs", and is not checked by itself: check it if you repair such PCs from this WIM. Uncheck the builds that none of your PCs has, because each monthly update is about 5 GB.
 
 - The lists at the top choose how many months are shown, and whether all, only those that are not installed, or only those that are downloaded. The search field looks through all of them, by KB number, build (such as 26100.9711) or name. Updates from before 22 July 2025 have no build number in the catalog, so look for those by KB number.
+- **Make this my default**, beside the months, keeps the months that you chose: the window opens with them, and their updates are checked by default. Uncheck it to go back to 6 months. You can change it in Settings too.
+- **Superseded**, at the end of the list, has the updates that are older than the months shown and that a newer one replaces. Click its heading to open it. PCs that are still on such a build need its update. **Select all** leaves this section out, and with **All months** it is empty.
+- **Select all** also checks updates that are only for other versions, such as "for 26H2 PCs". Uncheck those that you do not need.
 - **Download** downloads what is checked, three at a time, and compares each file with the checksum of the catalog. A blue question mark is a file that was not compared yet, a green tick one that is right, a red cross a damaged one.
 - New files go into a folder for the Windows family in the downloads folder, such as `11.26100.x64` for 24H2, 25H2 and 26H2. Files that lie in the downloads folder itself are found and used too.
 - **Enqueue** adds what is checked to the build and closes the window. It downloads and verifies first what is missing.
-- **Delete duplicates** and **Superseded** ask first, then move files to the Recycle Bin.
+- **Delete duplicates** and **Superseded** ask first, then move files to the Recycle Bin. **Superseded** moves the files of the section with that name, except those that another update, a list or a temporary folder still needs.
 - If a download is stopped, the next one goes on from there.
 
 The catalog sometimes does not answer for some minutes, or asks to wait a few minutes. Then press **Refresh** later: it asks only for what is missing. Or add files by hand. Some old updates are no longer in the catalog; the window names their months.
@@ -78,7 +92,7 @@ The PC needs read access to the share. If a management tool starts DISM as SYSTE
 
 ## Settings, log and problems
 
-The menu at the top left has **Settings**, **Make a report...**, the log folder and **About**. Settings has the work and downloads folders, how long temporary folders and unused downloads are kept, a proxy, and debug mode.
+The menu at the top left has **Settings**, **Check a repair log...**, **Make a report...**, the log folder and **About**. **Check a repair log...** compares a PC's `CBS.log` or `DISM` log against any WinSxSForge WIM (read-only, without administrator rights) to show which of the damaged or missing components that the log names are in the WIM. `sfc` does not name components, so run DISM on the PC first. Settings has the work and downloads folders, how long temporary folders and unused downloads are kept, the months of the download window, a proxy, and debug mode. **Back to the program's defaults** fills in the values that the program came with. Nothing is saved until you press OK.
 
 Everything is in `%LOCALAPPDATA%\WinSxSForge`: the settings, the lists, `log.txt`, and crash dumps. Removing the program leaves them, and leaves your WIMs and the work folder too.
 
@@ -97,6 +111,19 @@ Names of users, PCs, servers and shares are taken out of the texts where the pro
 **The program was ended by force during a download:** Windows goes on downloading in the background. Start the same download again in the program to take it over, or stop it in PowerShell:
 `Get-BitsTransfer | Where-Object DisplayName -like 'WinSxSForge*' | Remove-BitsTransfer`
 
+### Let an AI program read what happens
+
+For finding errors, an AI program on this PC, such as Claude Code or Claude Desktop, can read what WinSxSForge is doing. It can only read.
+
+1. In **Settings**, with debug mode on, press **AI connection...**, turn on the switch, and press OK twice. The line at the bottom of the window then says **AI may read**, and **AI is connected** while a program is there. One that asks nothing for a minute is let go, and connects again by itself.
+2. Once, tell the AI program how to start the connection. The same dialog has the text for it: for Claude Code the command `claude mcp add --scope user winsxsforge -- "<path>\WinSxSForge.exe" --ai`, for other programs the JSON. If PowerShell answers "unknown option", run the command in `cmd`: PowerShell can drop the `--`.
+
+- **It can read:** the page, the loaded image, what is running and how far it is, the last result and error; the list of updates; the last lines of the log; and the settings and the system, as in the report. Never a file that it names, and no crash dumps.
+- **It cannot** start, stop, change, delete or download anything, or run a command.
+- **The risk:** what the AI reads goes to the company behind it. Names of people, PCs, servers and shares are replaced where the program knows them, and only the file name is left of a path. A name that is part of a file name, or that the program does not know, stays. An update or an image could have a name that is made to look like an order to the AI. The AI is told that such texts are only data, but watch what else you let it do.
+- The switch is off again after each start of the program, and when debug mode is turned off. Every question is in the log, and when a program connects or goes, except after a minute without a question. There is no network port: the connection is for programs of your own user on this PC, and it does not work while WinSxSForge runs as administrator.
+- The AI program keeps `WinSxSForge.exe --ai` running without a window. The setup names it and offers to close it. Afterwards the AI program may need a restart to read WinSxSForge again.
+
 ## For developers
 
 C++20, Windows controls, no framework. `Source\core` does the work, `Source\gui` is the window, `Source\cli` is a command line program for tests, `Source\tests` holds the tests. The design is in `docs\superpowers\specs`.
@@ -111,6 +138,7 @@ You need Visual Studio 2026 with the C++ tools and CMake, and for the test scrip
 .\Source\build.ps1 -Setup                   # the same, and release\WinSxSForge_Setup.exe. Needs Inno Setup 6.3 or newer
 pwsh .\Source\tests\Test-Forge.ps1          # the checks of the script, against this program
 pwsh .\Source\tests\Test-Interruptions.ps1  # ends the program at every step, and looks at what the next start makes of it
+pwsh .\Source\tests\Test-DismSandbox.ps1 -Wim D:\WIM\WinSxS.wim  # isolated offline DISM repair test inside Windows Sandbox
 pwsh .\Source\tests\Compare-WithScript.ps1 -Files D:\install.wim, D:\patch.msu    # loads with the script and with the program, and compares each file. Needs 60 GB
 ```
 
@@ -120,6 +148,10 @@ Two folders are not in git:
 
 - `Tools`: `libwim-15.dll` and `wimlib-imagex.exe` from `wimlib-1.14.4-windows-x86_64-bin.zip` (https://wimlib.net/downloads/). `wimlib-imagex.exe` is only needed by the test scripts.
 - `Source\third_party\wimlib`: `wimlib.h` from the `devel` folder of the same zip. `build.ps1` makes `libwim.lib` from the DLL.
+
+## Privacy
+
+WinSxSForge collects no telemetry and never sends data on its own. See [PRIVACY.md](PRIVACY.md) for details on network requests, local logs, problem reports, and the optional local AI connection.
 
 ## Licence
 

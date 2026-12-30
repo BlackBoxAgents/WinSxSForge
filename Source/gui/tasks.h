@@ -32,13 +32,16 @@ struct BuildResult {
 // at: which of stepsOf() begins or has ended. Never throws Error or Cancelled: the result says it
 BuildResult runBuild(const BuildOrder&, Progress&, const Ask&, const std::function<void(size_t, StepState)>& at);
 
-struct Copied { std::wstring file; bool refused = false; };                    // refused: the user wants to keep the one that is there
-Copied runCopy(const std::wstring& wim, const std::wstring& dir, Progress&, const Ask&);
+struct Copied { std::wstring file; bool refused = false; std::wstring list, remark; std::vector<std::wstring> retired; std::wstring script; };      // refused: the user wants to keep the one that is there. list: the copy of the list of patches. retired: older same-branch WIMs removed after copy. script: Repair-OfflineWinPE.ps1 if written
+Copied runCopy(const std::wstring& wim, const std::wstring& dir, Progress&, const Ask&, bool list = false, const std::function<void()>& still = {}, bool retire = false, bool winpeScript = false, const std::function<bool(const std::wstring&)>& bin = {});          // list: the list of patches too. retire: after a question of its own, removes the WIMs of this program there that are older, of the same Windows, edition and image build, and have no update that the new one lacks. bin: puts a file into the Recycle Bin, or throws Cancelled if it stays; used where the disk has one. winpeScript: write Repair-OfflineWinPE.ps1 beside the WIM
 void renameImage(const std::wstring& from, const std::wstring& to);            // never replaces anything
 
 // The settings folder has a list of the updates that this program has downloaded, with the time when each was used last. mine: it has downloaded them just now.
 // The others are the user's own, and are never on it. Never throws
 void noteUpdates(const std::vector<std::wstring>& files, bool mine, Progress&);
+void noteCheckpoint(const std::wstring& fileName, Progress&);                 // remembers prerequisite checkpoint files returned by Microsoft's catalog
+std::vector<std::wstring> sxsNetFx3In(const std::wstring& dir);               // neutral/en-US NetFx3 OnDemand CABs in a sources\sxs folder
+std::vector<std::wstring> extractIsoNetFx3(const std::wstring& isoPath, const std::wstring& destDir, Progress&);
 // Those of the list that are in dir or in a folder that updatesFolder names, and were not used for so many days. For good. Never one of keep. Returns their names
 std::vector<std::wstring> dropDownloads(const std::wstring& dir, int days, const std::vector<std::wstring>& keep, Progress&);
 
@@ -79,7 +82,7 @@ std::vector<Fetched> fetchRows(const std::vector<Wanted>&, const Downloads&, Fet
 struct WimFile { std::wstring path; uint64_t bytes = 0; int64_t written = 0; };
 std::vector<WimFile> wimsIn(const std::wstring& dir);     // newest first; none if it cannot be read
 std::wstring whatIsIn(const std::wstring& wim, Progress&); // what a WIM of this program says it is made of; "" if it is another one, or cannot be read
-struct Drive { std::wstring root, name; uint64_t total = 0, free = 0; };       // root "F:\"
+void requireDrive(const std::wstring& root, uint32_t serial);                  // Throws Error if another drive has this letter now
 std::vector<Drive> usbDrives();                           // sticks, and disks on a USB cable
 std::wstring textOf(const Drive&);                        // "F:  REPAIR (58 GB, 51 GB free)"
 

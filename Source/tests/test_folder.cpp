@@ -7,7 +7,9 @@
 #include <aclapi.h>
 #include <winioctl.h>
 #include <sddl.h>
+#include <chrono>
 #include <set>
+#include <thread>
 using namespace forge;
 namespace fs = std::filesystem;
 
@@ -143,6 +145,105 @@ TEST(folder_delete_as_on_exfat) {                         // there a folder goes
         CHECK(!fs::exists(one));
         fs::remove_all(one);
     }
+}
+
+namespace {
+
+struct Patience { std::chrono::milliseconds old = HeldFolder::retryFor; explicit Patience(int ms) { HeldFolder::retryFor = std::chrono::milliseconds(ms); } ~Patience() { HeldFolder::retryFor = old; } };
+// As a virus scanner: has a file open for a while
+std::jthread opened(const std::wstring& file, DWORD share, int ms) {
+    HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, share, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    CHECK(h != INVALID_HANDLE_VALUE);
+    return std::jthread([h, ms] { Sleep(ms); CloseHandle(h); });
+}
+
+}
+
+TEST(folder_delete_waits_for_another_program) {
+    Patience p10(10000);
+    const auto dir = freshDir(L"fo_waits"), top = dir + L"\\top";
+    auto fill = [&] { for (auto name : {L"a", L"b", L"c"}) putFile(top + L"\\in\\" + name + L"\\file", "x"); };
+    for (bool posix : {true, false}) for (auto name : {L"\\in\\b\\file", L"\\in\\b", L"\\in"}) for (DWORD share : {(DWORD)FILE_SHARE_READ, kShare}) {
+        posixDelete = posix;
+        fill();
+        auto other = opened(top + name, share, 300);
+        CHECK(message([&] { removeTree(top); }) == "(no Error)");
+        CHECK(!fs::exists(top));
+        other.join();
+        fs::remove_all(top);
+    }
+    posixDelete = true;
+    fill();
+    HeldFolder held(top);                                 // what comes while it is deleted goes too
+    held.remove(L"in");
+    putFile(top + L"\\late\\file", "x");
+    CHECK(message([&] { held.remove(); }) == "(no Error)" && !fs::exists(top));
+}
+
+TEST(folder_delete_gives_up) {
+    Patience p300(300);
+    const auto dir = freshDir(L"fo_gives_up"), top = dir + L"\\top";
+    for (auto name : {L"a", L"b", L"c"}) putFile(top + L"\\in\\" + name + L"\\file", "x");
+    HANDLE h = CreateFileW((top + L"\\in\\b\\file").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    const auto begun = GetTickCount64();
+    const auto text = message([&] { removeTree(top); });
+    const auto took = GetTickCount64() - begun;
+    CHECK(took >= 300 && took < 5000);
+    CHECK(has(text, "Cannot delete") && has(text, "in\\b\\file") && has(text, ". It is open in ") && !text.ends_with("."));       // the others put more behind it
+    CloseHandle(h);
+}
+
+TEST(folder_delete_waits_for_the_folder_itself) {        // that another program has open in a way that lets nobody delete it
+    Patience p10(10000);
+    const auto work = freshDir(L"fo_top"), one = work + L"\\one";
+    Progress p;
+    auto fill = [&] { putFile(one + L"\\WinSxSForge.temp", "WinSxSForge temporary WinSxS. The program deletes this folder: keep nothing of your own in it.\n"); putFile(one + L"\\WinSxS\\a\\file", "x"); };
+    for (auto& drop : std::vector<std::function<void()>>{[&] { removeTree(one); }, [&] { removeTree(one, p, L"test"); }, [&] { dropTemp(work, one, p); }}) {
+        fill();
+        auto other = opened(one, FILE_SHARE_READ | FILE_SHARE_WRITE, 300);
+        CHECK(message(drop) == "(no Error)" && !fs::exists(one));
+        other.join();
+        fs::remove_all(one);
+    }
+    fill();
+    auto other = opened(one, FILE_SHARE_READ | FILE_SHARE_WRITE, 1500);
+    auto begun = GetTickCount64();
+    CHECK(has(message([&] { removeTree(one, false); }), "Cannot delete") && GetTickCount64() - begun < 500);          // old folders in %TEMP% are not waited for
+    std::jthread user([&] { Sleep(300); p.cancel = true; });
+    CHECK_THROWS_AS(dropTemp(work, one, p), Cancelled);
+    other.join();
+    p.cancel = false;
+    HeldFolder::retryFor = std::chrono::milliseconds(300);
+    wchar_t line[] = L"ping.exe -n 30 127.0.0.1";       // a program that is in the folder, as a console can be
+    STARTUPINFOW start{sizeof start};
+    PROCESS_INFORMATION ping{};
+    CHECK(CreateProcessW(nullptr, line, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, one.c_str(), &start, &ping));
+    for (int i = 0; i < 100; i++, Sleep(50)) {            // until it is there
+        HANDLE h = CreateFileW(one.c_str(), DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        if (h == INVALID_HANDLE_VALUE) break;
+        CloseHandle(h);
+    }
+    begun = GetTickCount64();
+    const auto text = message([&] { removeTree(one); });
+    CHECK(GetTickCount64() - begun >= 300 && has(text, "Cannot delete") && (has(text, "It is open in PING.EXE") || has(text, "It is open in ping.exe")));
+    TerminateProcess(ping.hProcess, 0);
+    WaitForSingleObject(ping.hProcess, 5000);
+    CloseHandle(ping.hThread);
+    CloseHandle(ping.hProcess);
+}
+
+TEST(folder_delete_can_be_cancelled_while_it_waits) {
+    Patience p10(10000);
+    const auto work = freshDir(L"fo_cancel"), one = work + L"\\one";
+    putFile(one + L"\\WinSxSForge.temp", "WinSxSForge temporary WinSxS. The program deletes this folder: keep nothing of your own in it.\n");
+    putFile(one + L"\\WinSxS\\a\\file", "x");
+    HANDLE h = CreateFileW((one + L"\\WinSxS\\a\\file").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    Progress p;
+    const auto begun = GetTickCount64();
+    std::jthread user([&] { Sleep(300); p.cancel = true; });
+    CHECK_THROWS_AS(dropTemp(work, one, p), Cancelled);
+    CHECK(GetTickCount64() - begun < 5000 && fs::exists(one + L"\\WinSxSForge.temp"));      // still known as ours
+    CloseHandle(h);
 }
 
 // ---------------------------------------------------------------- Rights

@@ -1,4 +1,5 @@
 #include "diag.h"
+#include "flow.h"
 #include "model.h"
 #include "util.h"
 #include "version.h"
@@ -9,6 +10,7 @@
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
+#include <regex>
 
 namespace fs = std::filesystem;
 
@@ -160,12 +162,14 @@ std::wstring withoutNames(const std::wstring& text, std::vector<std::wstring> wo
     std::wstring out;
     size_t at = 0;
     // One part of a path. If a slash ends it, all before that is the name, also blanks; else it goes to the first blank, or as far as a name that is known
-    auto part = [&](const wchar_t* instead) {
+    auto part = [&](const wchar_t* instead, bool person = false) {
         size_t end = at;
         while (end < text.size() && !slash(text[end]) && !wcschr(L"\"<>|:\r\n", text[end]) && !(iswspace(text[end]) && end + 2 < text.size() && slash(text[end + 1]) && slash(text[end + 2]))) end++;
         if (end == text.size() || !slash(text[end])) {
             for (end = at; end < text.size() && !iswspace(text[end]) && !wcschr(L"\"<>|,;:", text[end]);) end++;
             for (auto& w : words) if (sameAt(text, at, w) && wordEnds(at + w.size())) end = std::max(end, at + w.size());
+            // "John Doe" at the end of a path. shortcut: told from the rest of a sentence by the capital letter, "John doe" keeps its "doe"; ask Windows for the names of the profiles if that is not enough
+            while (person && end > at && end + 1 < text.size() && text[end] == L' ' && iswupper(text[end + 1]) && text[end + 2] != L':' && text[end - 1] != L'.') for (end++; end < text.size() && !iswspace(text[end]) && !wcschr(L"\"<>|,;:", text[end]);) end++;
         }
         auto was = text.substr(at, end - at);
         if (end > at) out += instead;
@@ -181,20 +185,64 @@ std::wstring withoutNames(const std::wstring& text, std::vector<std::wstring> wo
         part(L"<server>");
         if (!more()) return;
         auto share = part(L"<share>");
-        for (auto homes : {L"Users", L"Users$", L"Home", L"Home$", L"Homes", L"Profiles", L"Profiles$"}) if (NoCaseEqual()(share, homes)) { if (more()) part(L"<user>"); return; }
+        for (auto homes : {L"Users", L"Users$", L"Home", L"Home$", L"Homes", L"Profiles", L"Profiles$"}) if (NoCaseEqual()(share, homes)) { if (more()) part(L"<user>", true); return; }
     };
     while (at < text.size()) {
         const wchar_t before = at ? text[at - 1] : L' ', next = at + 2 < text.size() ? text[at + 2] : L' ';
         if (sameAt(text, at, L"\\\\?\\UNC\\")) { out += text.substr(at, 8); at += 8; server(); continue; }
         // Not https:// or D:\\, and not the \\?\ and \\.\ of Windows
         if (slash(text[at]) && next != L' ' && text[at + 1] == text[at] && !slash(before) && !slash(next) && !iswspace(next) && next != L'?' && next != L'.' && (before != L':' || (text[at] == L'\\' && at >= 4 && sameAt(text, at - 4, L"wim:")))) { out += text.substr(at, 2); at += 2; server(); continue; }
-        if (slash(text[at]) && sameAt(text, at + 1, L"Users") && at + 6 < text.size() && slash(text[at + 6])) { out += text.substr(at, 7); at += 7; part(L"<user>"); continue; }
+        if (slash(text[at]) && sameAt(text, at + 1, L"Users") && at + 6 < text.size() && slash(text[at + 6])) { out += text.substr(at, 7); at += 7; part(L"<user>", true); continue; }
+        // What guardFolder in folder.cpp says
+        if (constexpr std::wstring_view other = L" belongs to another user of this PC ("; sameAt(text, at, std::wstring(other))) {
+            out += other, out += L"<user>", at += other.size();
+            at = std::min({text.find(L"), who", at), text.find_first_of(L"\r\n", at), text.size()});              // a name can have a bracket
+            continue;
+        }
         size_t known = 0;
         if (!iswalnum(before)) for (auto& w : words) if (sameAt(text, at, w) && (at + w.size() == text.size() || !iswalnum(text[at + w.size()]))) known = std::max(known, w.size());
         if (known) out += L"<name>", at += known;
         else out += text[at++];
     }
     return out;
+}
+
+namespace {
+
+// The settings that say something about an error, with their values
+std::vector<std::pair<std::wstring, std::wstring>> settingsToTell() {
+    std::vector<std::pair<std::wstring, std::wstring>> all;
+    for (auto name : {L"Folder", L"WorkFolder", L"DownloadsFolder", L"SaveIn", L"CopyTo", L"CopyShare", L"CopyFolder", L"NameParts", L"KeepDays", L"DownloadDays", L"DownloadMonths", L"Debug", L"Proxy"}) all.push_back({name, loadSetting(name)});
+    // The places that are saved for a Windows, if there are any
+    for (auto kind : {Target::Share, Target::Folder, Target::Usb}) for (auto family : kFamilies) for (auto more : {L"", L"List", L"Drive"})
+        if (auto name = placeKey(kind, family) + more, value = loadSetting(name.c_str()); !value.empty()) all.push_back({name, value});
+    return all;
+}
+
+}
+
+std::vector<std::wstring> namesToHide() {
+    std::vector<std::wstring> words{environment(L"USERNAME"), environment(L"COMPUTERNAME"), environment(L"USERDOMAIN"), fs::path(environment(L"USERPROFILE")).filename().wstring()};
+    for (auto& [name, value] : settingsToTell()) {
+        if (name == L"Proxy") {                           // "server:80", or "http=server:80;https=other:80"
+            static const std::wregex one(L"([^;=:/\\s]+)(:\\d+)?/?(?=[;\\s]|$)");
+            for (std::wsregex_iterator i(value.begin(), value.end(), one), end; i != end; ++i) words.push_back((*i)[1]);
+        }
+        if (!value.starts_with(L"\\\\")) continue;
+        auto server = value.substr(2, value.find(L'\\', 2) - 2);                  // the names of a share can have blanks
+        words.push_back(server);
+        auto rest = value.substr(std::min(value.size(), server.size() + 3));
+        words.push_back(rest.substr(0, rest.find(L'\\')));
+    }
+    return words;
+}
+
+std::wstring reportText(const std::wstring& folder, const std::vector<Row>& rows, bool forAi) {
+    std::wstring settings;
+    for (auto& [name, value] : settingsToTell()) settings += name + L"=" + (value.empty() ? value : name == L"Proxy" ? L"<server>" : name.ends_with(L"Drive") ? L"<drive>" : forAi && name.starts_with(L"CopyUsb") ? value.substr(value.rfind(L'\\') + 1) : value) + L"\n";          // the name of a drive can be that of a person
+    auto text = systemText() + L"\nThe folder is on: " + folderText(folder) + L"\n\nSettings\n" + settings + L"\nLoaded\n";
+    for (auto& r : rows) text += r.build + L"  " + r.edition + L"  loaded " + r.loaded + L", added " + std::to_wstring(r.added) + L", replaced " + std::to_wstring(r.replaced) + L", left out " + std::to_wstring(r.skipped) + L", " + r.source + L"\n";
+    return text;
 }
 
 void makeReport(const std::wstring& zip, const std::wstring& folder, const std::vector<Row>& rows, bool withDumps) {
@@ -205,20 +253,8 @@ void makeReport(const std::wstring& zip, const std::wstring& folder, const std::
     const auto made = joinPath(home, L"report.zip");
     struct End { std::wstring dir, made; ~End() { std::error_code e; fs::remove_all(dir, e); fs::remove(made, e); } } end{dir, made};
 
-    std::vector<std::wstring> words{environment(L"USERNAME"), environment(L"COMPUTERNAME"), environment(L"USERDOMAIN"), fs::path(environment(L"USERPROFILE")).filename().wstring()};
-    std::wstring settings;
-    for (auto name : {L"Folder", L"WorkFolder", L"DownloadsFolder", L"SaveIn", L"CopyTo", L"CopyShare", L"CopyFolder", L"NameParts", L"KeepDays", L"DownloadDays", L"Debug", L"Proxy"}) {
-        auto value = loadSetting(name);
-        settings += std::wstring(name) + L"=" + (value.empty() || wcscmp(name, L"Proxy") ? value : L"<server>") + L"\n";
-        if (!value.starts_with(L"\\\\")) continue;
-        auto server = value.substr(2, value.find(L'\\', 2) - 2);                  // the names of a share can have blanks
-        words.push_back(server);
-        auto rest = value.substr(std::min(value.size(), server.size() + 3));
-        words.push_back(rest.substr(0, rest.find(L'\\')));
-    }
-    auto text = systemText() + L"\nThe folder is on: " + folderText(folder) + L"\n\nSettings\n" + settings + L"\nLoaded\n";
-    for (auto& r : rows) text += r.build + L"  " + r.edition + L"  loaded " + r.loaded + L", added " + std::to_wstring(r.added) + L", replaced " + std::to_wstring(r.replaced) + L", left out " + std::to_wstring(r.skipped) + L", " + r.source + L"\n";
-    writeFile(joinPath(dir, L"report.txt"), bytesOf(withoutNames(text, words)));
+    const auto words = namesToHide();
+    writeFile(joinPath(dir, L"report.txt"), bytesOf(withoutNames(reportText(folder, rows), words)));
     for (auto name : {L"log.txt", L"log_old.txt"}) {
         auto file = joinPath(home, name);
         if (!fs::exists(file, none)) continue;

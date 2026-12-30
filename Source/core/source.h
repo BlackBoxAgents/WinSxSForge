@@ -16,7 +16,7 @@ struct MoveResult { uint64_t added = 0, replaced = 0, bytes = 0; };
 
 FileMap filesUnder(const std::wstring& dir, const Progress* = nullptr);         // Progress: only for Cancel
 void makeDirs(const std::wstring& dir);
-void removeTree(const std::wstring& dir);                // deletes a link inside, not what it points to
+void removeTree(const std::wstring& dir, bool wait = true);     // deletes a link inside, not what it points to. wait: tries again for a while what another program has open
 // The same for a big folder: shows progress, and the entry named last goes last. point: fault point after each entry
 void removeTree(const std::wstring& dir, Progress&, const wchar_t* point, std::wstring_view last = {});
 std::vector<std::wstring> namesIn(const std::wstring& dir);             // none if there is no such folder

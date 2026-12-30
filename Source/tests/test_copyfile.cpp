@@ -71,6 +71,10 @@ TEST(copy_cancel_leaves_nothing) {
     CHECK(has(c.failure(), "from the window") && c.untouched());
 }
 
+TEST(copy_makes_no_folder_on_another_drive) {
+    Copy c(L"copy_other_drive");
+    CHECK(has(message([&] { copyChecked(c.from, c.dir + L"\\new\\sub", c.p, true, [] { throw Error("another drive"); }); }), "another drive") && !fs::exists(c.dir + L"\\new"));
+}
 TEST(copy_refused) {
     Copy c(L"copy_refused");
     CHECK(has(message([&] { copyChecked(c.from, c.dir + L"\\from", c.p); }), "already in this folder") && fs::file_size(c.from) == 5000001);
@@ -114,6 +118,11 @@ TEST(copy_who_may_change_the_target) {
     CHECK(whoMayChange(dir).empty() && whoMayChange(dir + L"\\not\\there\\yet").empty());
     icacls(L"/grant *S-1-1-0:(OI)(CI)RX *S-1-5-11:(OI)(CI)M");                 // Everyone may read, all users of the PC may change: as Windows sets up a disk
     CHECK(whoMayChange(dir).empty());
+    CHECK(whoMayChange(dir, true) == L"Authenticated Users");                  // on a share, any domain user modifying the WIM is a risk
+    icacls(L"/grant *S-1-5-32-545:(OI)(CI)M");                                 // BUILTIN\Users
+    CHECK(whoMayChange(dir).empty());
+    CHECK(whoMayChange(dir, true) == L"Authenticated Users and Users");
+    icacls(L"/remove:g *S-1-5-32-545");
     icacls(L"/grant *S-1-5-7:(OI)(IO)W");                 // only what is made in it
     CHECK(whoMayChange(dir) == L"Anonymous");
     icacls(L"/grant *S-1-1-0:(OI)(CI)M");

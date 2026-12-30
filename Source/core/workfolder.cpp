@@ -39,7 +39,7 @@ void clearOld(bool beside) {
         bool numbered = *rest == L'_' && name == own + L"_" + std::to_wstring(wcstoul(rest + 1, nullptr, 10));
         if ((name != own && !numbered) || (pid == GetCurrentProcessId() ? beside || numbered : isRunning(pid))) continue;
         if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) continue;
-        try { removeTree(it->path().wstring()); }         // deletes a link inside, not what it points to
+        try { removeTree(it->path().wstring(), false); }  // deletes a link inside, not what it points to. What is in use is tried again by the next one
         catch (const Error&) {}
     }
 }

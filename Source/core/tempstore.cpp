@@ -217,11 +217,11 @@ void dropTemp(const std::wstring& work, const std::wstring& chosen, Progress& pr
     if (cut == path.npos || !same(plain(path.substr(0, cut + 1)), parent) || same(path, parent) || !readMarker(path))
         throw Error(utf8(path) + " is not a temporary folder of this program, so it is not deleted.");
     // The marker again, now that nobody can put another folder at this place
-    HeldFolder held(path);
+    HeldFolder held(path, HeldFolder::retryFor, &progress);
     if (held) path = held.realPath();
     if (!held || !readMarker(path)) throw Error(utf8(path) + " is not a temporary folder of this program, so it is not deleted.");
     Lock lock(path);
-    held.remove(kList);                                   // first: if this is stopped, what is left is not taken for whole. Needs no space on a full disk
+    held.remove(kList, &progress);                                   // first: if this is stopped, what is left is not taken for whole. Needs no space on a full disk
     std::deque<HeldFolder> open;
     std::vector<std::pair<const HeldFolder*, std::wstring>> all;               // what is in the folders first, so that there is one bar for all of it
     for (auto& name : held.names()) {
@@ -235,7 +235,7 @@ void dropTemp(const std::wstring& work, const std::wstring& chosen, Progress& pr
     for (size_t i = 0; i < all.size(); i++) {
         progress.check();
         if (all[i].first == &held) open.pop_front();      // the folder itself comes now. Without POSIX delete it goes only when no handle is left
-        all[i].first->remove(all[i].second);
+        all[i].first->remove(all[i].second, &progress);
         faultPoint(L"temp-deleting");
         if (progress.step) progress.step(L"Deleting", i + 1, all.size());
     }
