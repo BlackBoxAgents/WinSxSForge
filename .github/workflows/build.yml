@@ -6,6 +6,16 @@ on:
 permissions:
   contents: read
 jobs:
+  private-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: No private email address, no files that .gitignore names
+        run: sh .github/check-push.sh HEAD
   build:
     runs-on: windows-2025-vs2026
     timeout-minutes: 45
