@@ -126,7 +126,7 @@ For finding errors, an AI program on this PC, such as Claude Code or Claude Desk
 
 ## For developers
 
-C++20, Windows controls, no framework. `Source\core` does the work, `Source\gui` is the window, `Source\cli` is a command line program for tests, `Source\tests` holds the tests. The design is in `docs\superpowers\specs`.
+C++20, Windows controls, no framework. `Source\core` does the work, `Source\gui` is the window, `Source\cli` is a command line program for tests, `Source\tests` holds the tests.
 
 You need Visual Studio 2026 with the C++ tools and CMake, and for the test scripts PowerShell 7. From the project folder:
 
@@ -139,10 +139,7 @@ You need Visual Studio 2026 with the C++ tools and CMake, and for the test scrip
 pwsh .\Source\tests\Test-Forge.ps1          # the checks of the script, against this program
 pwsh .\Source\tests\Test-Interruptions.ps1  # ends the program at every step, and looks at what the next start makes of it
 pwsh .\Source\tests\Test-DismSandbox.ps1 -Wim D:\WIM\WinSxS.wim  # isolated offline DISM repair test inside Windows Sandbox
-pwsh .\Source\tests\Compare-WithScript.ps1 -Files D:\install.wim, D:\patch.msu    # loads with the script and with the program, and compares each file. Needs 60 GB
 ```
-
-`Compare-WithScript.ps1` works in `C:\ForgeTest\Compare`, or where `-Root` says, and needs the script `Update-RepairSource.ps1`.
 
 Two folders are not in git:
 
