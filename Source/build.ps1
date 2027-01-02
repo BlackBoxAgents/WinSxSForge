@@ -34,7 +34,8 @@ if ($Package -or $Setup) {
     $dist = "$project\dist"
     if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
     New-Item -ItemType Directory "$dist\Tools" | Out-Null
-    Copy-Item "$project\build\bin\Release\WinSxSForge.exe", "$project\README.md" $dist
+    Copy-Item "$project\build\bin\Release\WinSxSForge.exe" $dist
+    Copy-Item "$project\docs\guide.md" "$dist\README.md"       # the README on GitHub needs its pictures
     Copy-Item "$project\Tools\libwim-15.dll" "$dist\Tools"
     Copy-Item "$project\LICENSE" "$dist\LICENSE.txt"
     Copy-Item "$project\Licenses" $dist -Recurse
