@@ -26,7 +26,7 @@ TEST(history_roundtrip) {
     CHECK(rows.size() == 22);
     CHECK(rows[0].build == L"26200.9168" && rows[0].edition == L"Professional" && rows[0].loaded == L"2026-12-15 07:31");
     CHECK(rows[0].added == 85329 && rows[0].replaced == 0 && rows[0].skipped == 0 && rows[0].gb == L"10.61");
-    CHECK(rows[0].source == L"C:\\Users\\owner\\ISO\\EIP_ImageMaker_25H2_SB2023.iso" && rows[0].id == L"0xb6c139ee0b57fa4a8b6cf8699a7e7c59/1");
+    CHECK(rows[0].source == L"C:\\Users\\owner\\ISO\\Win11_25H2_Pro.iso" && rows[0].id == L"0xb6c139ee0b57fa4a8b6cf8699a7e7c59/1");
     CHECK(rows[1].source.starts_with(L"C:\\Users\\owner\\Downloads\\"));
     CHECK(rows[21].build == L"10.0.9363.1" && rows[21].gb == L"0" && rows[21].skipped == 0);
     CHECK(rows[19].skipped == 64 && rows[19].gb == L"0.44");

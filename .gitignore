@@ -4,3 +4,42 @@ Tools/
 Source/third_party/
 .superpowers/
 release/
+
+# Notes for AI tools, plans and drafts: they name folders of one PC
+CLAUDE.md
+AGENTS.md
+GEMINI.md
+docs/AI-BRIEF.md
+docs/HANDOFF-PROMPT.md
+docs/superpowers/
+docs/mockups/
+.claude/
+.cursor/
+.aider*
+.antigravity/
+
+# Editors
+.vs/
+.vscode/
+*.user
+
+# Leftovers, logs and dumps. A .pdb has paths of the PC in it
+*.bak
+*.tmp
+*.orig
+*.log
+*.dmp
+*.pdb
+
+# Secrets
+.env*
+*.pfx
+*.pem
+*.key
+
+# Windows images and updates
+*.wim
+*.esd
+*.iso
+*.msu
+*.cab
